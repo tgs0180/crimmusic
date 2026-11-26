@@ -6,15 +6,45 @@ TRANSCRIPTS = pathlib.Path(os.environ.get("CRIMMUSIC_TRANSCRIPTS", pathlib.Path.
 TRANSCRIPTS.mkdir(parents=True, exist_ok=True)
 _model = None
 
+_device = os.environ.get("ALIGN_DEVICE", "cpu")
+
 def model():
     global _model
     if _model is None:
         from faster_whisper import WhisperModel
-        import os
-        device = os.environ.get("ALIGN_DEVICE", "cpu")
         compute = os.environ.get("ALIGN_COMPUTE", "int8")
-        _model = WhisperModel(os.environ.get("ALIGN_MODEL", "large-v3-turbo"), device=device, compute_type=compute, cpu_threads=10)
+        try:
+            _model = WhisperModel(os.environ.get("ALIGN_MODEL", "large-v3-turbo"), device=_device, compute_type=compute, cpu_threads=10)
+        except Exception as e:
+            if _device == "cpu":
+                raise
+            use_cpu(e)
+            return model()
     return _model
+
+def use_cpu(error):
+    """The GPU failed (usually out of memory because other apps use it):
+    free it and do the rest on the CPU. Slower, but it still works."""
+    global _model, _device
+    print(f"GPU failed ({str(error).strip()[:120]}), using the CPU instead (much slower)", file=sys.stderr, flush=True)
+    _model = None
+    _device = "cpu"
+    import gc
+    gc.collect()
+
+def whisper(audio, **options):
+    """Runs Whisper on the audio and returns all segments. faster-whisper only
+    does the work while you read the segments, so GPU errors show up here,
+    not when transcribe() is called. On a GPU error it starts over on the CPU."""
+    try:
+        segments, info = model().transcribe(audio, **options)
+        return list(segments), info
+    except Exception as e:
+        if _device == "cpu":
+            raise
+        use_cpu(e)
+        segments, info = model().transcribe(audio, **options)
+        return list(segments), info
 
 def transcribe(mp3):
     mp3 = pathlib.Path(mp3)
@@ -22,7 +52,7 @@ def transcribe(mp3):
     if cache.exists():
         return json.loads(cache.read_text())
     from audio import load
-    segments, info = model().transcribe(load(mp3), word_timestamps=True, condition_on_previous_text=False, vad_filter=False)
+    segments, info = whisper(load(mp3), word_timestamps=True, condition_on_previous_text=False, vad_filter=False)
     words = [{"w": w.word.strip(), "s": round(w.start, 2), "e": round(w.end, 2), "p": round(w.probability, 3)}
              for seg in segments for w in seg.words if w.word.strip()]
     data = {"language": info.language, "language_probability": info.language_probability, "duration": info.duration, "words": words}
@@ -60,7 +90,7 @@ def fill_gaps(mp3, data):
         clip = audio[int(a * sr):int(b * sr)]
         if len(clip) < sr:
             continue
-        segments, _ = model().transcribe(clip, word_timestamps=True, condition_on_previous_text=False, vad_filter=False,
+        segments, _ = whisper(clip, word_timestamps=True, condition_on_previous_text=False, vad_filter=False,
                                          language=data["language"])
         for seg in segments:
             for w in seg.words:
