@@ -3,6 +3,7 @@
 #include "Library.hpp"
 #include <SDL3/SDL.h>
 #include "Soundcloud.hpp"
+#include "Stats.hpp"
 #include "imgui.h"
 #include "imgui_impl_sdl3.h"
 #include "imgui_impl_sdlrenderer3.h"
@@ -22,6 +23,7 @@
 #include <vector>
 #include <fstream>
 #include <sstream>
+#include <ctime>
 
 static void splitTime(float seconds, int& minutes, int& secs) {
     int total = static_cast<int>(seconds);
@@ -358,7 +360,7 @@ void UI::drawLyrics(Player &player, Library &library, float x, float y, float wi
     drawList->PopClipRect();
 }
 
-void UI::draw(Player &player, Library &library, SoundCloud &soundcloud) {
+void UI::draw(Player &player, Library &library, SoundCloud &soundcloud, Stats &stats) {
     covers.update(renderer);
     bigCovers.update(renderer);
     lyrics.update();
@@ -391,11 +393,25 @@ void UI::draw(Player &player, Library &library, SoundCloud &soundcloud) {
             loadEditLyrics(library.currentSong());
             showEditLyrics = true;
         }
+        if (ImGui::MenuItem("Your stats")) {
+            showStats = true;
+            statsAge = 1e9f;
+        }
+        if (ImGui::MenuItem("Top songs")) {
+            showTopSongs = true;
+            statsAge = 1e9f;
+        }
         ImGui::Separator();
         if (ImGui::MenuItem("Quit")) quit = true;
         
         
         ImGui::EndPopup();
+    }
+
+    ImGui::SameLine();
+    if (ImGui::Button("Stats")) {
+        showStats = !showStats;
+        statsAge = 1e9f; // read the numbers again now
     }
 
     ImGui::SameLine();
@@ -538,6 +554,21 @@ void UI::draw(Player &player, Library &library, SoundCloud &soundcloud) {
 
     if (showMakeLyrics) {
         drawMakeLyrics(library);
+    }
+
+    if (showStats) {
+        drawStats(stats);
+    }
+    if (showTopSongs) {
+        // keep the numbers fresh even when the stats window is closed
+        if (!showStats) {
+            statsAge += ImGui::GetIO().DeltaTime;
+            if (statsAge > 2.0f) {
+                statsSummary = stats.summary();
+                statsAge = 0.0f;
+            }
+        }
+        drawTopSongs();
     }
 
     if (showEditLyrics) {
@@ -1364,4 +1395,248 @@ void UI::layoutDesktop(Area full, const Track& track, Player& player, Library& l
     drawNpProgress({rightX, y, rightW, progress}, player);          y += progress;
     drawNpControls({rightX, y, rightW, controls}, player, library); y += controls;
     drawNpLyrics({rightX, y, rightW, lyrics}, player, track);
+}
+
+// ------------------------------------------------------------------ stats window
+// 4000 seconds -> "1 h 6 m", 300 -> "5 m", 40 -> "40 s".
+static std::string formatDuration(double seconds) {
+    long long total = static_cast<long long>(seconds);
+    char buffer[32];
+    if (total >= 3600) std::snprintf(buffer, sizeof(buffer), "%lld h %lld m", total / 3600, (total / 60) % 60);
+    else if (total >= 60) std::snprintf(buffer, sizeof(buffer), "%lld m", total / 60);
+    else std::snprintf(buffer, sizeof(buffer), "%lld s", total);
+    return buffer;
+}
+
+// "2026-12-06" -> "6 Dec 2026"
+static std::string formatDay(const std::string& day) {
+    static const char* months[] = { "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" };
+    int y = 0, m = 0, d = 0;
+    if (std::sscanf(day.c_str(), "%d-%d-%d", &y, &m, &d) != 3 || m < 1 || m > 12) return day;
+    return std::to_string(d) + " " + months[m - 1] + " " + std::to_string(y);
+}
+
+static std::string formatDate(long long when) {
+    std::time_t t = static_cast<std::time_t>(when);
+    std::tm tm{};
+    localtime_r(&t, &tm);
+    char buffer[16];
+    std::snprintf(buffer, sizeof(buffer), "%04d-%02d-%02d", tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday);
+    return formatDay(buffer);
+}
+
+void UI::drawStats(Stats& stats) {
+    // Reading the files every frame would be wasteful; every 2 seconds is plenty.
+    statsAge += ImGui::GetIO().DeltaTime;
+    if (statsAge > 2.0f) {
+        statsSummary = stats.summary();
+        statsAge = 0.0f;
+    }
+    const StatsSummary& sum = statsSummary;
+
+    ImGui::SetNextWindowSize(ImVec2(620, 720), ImGuiCond_Appearing);
+    if (!ImGui::Begin("Your stats", &showStats)) {
+        ImGui::End();
+        return;
+    }
+    if (sum.seconds < 1.0) {
+        ImGui::TextDisabled("No stats yet. Play some music and they show up here.");
+        ImGui::End();
+        return;
+    }
+    ImU32 crimson = ImGui::GetColorU32(hexColor(palette::crimson));
+    ImU32 bright = ImGui::GetColorU32(hexColor(palette::bright));
+    ImU32 surface = ImGui::GetColorU32(hexColor(palette::surface));
+    ImU32 subtle = ImGui::GetColorU32(hexColor(palette::subtle));
+    ImU32 white = ImGui::GetColorU32(hexColor(palette::text));
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    float width = ImGui::GetContentRegionAvail().x;
+
+    // --- the big number
+    {
+        ImVec2 p = ImGui::GetCursorScreenPos();
+        float h = 120.0f;
+        dl->AddRectFilledMultiColor(p, ImVec2(p.x + width, p.y + h),
+                                    ImGui::GetColorU32(hexColor(palette::blood)), crimson, bright, ImGui::GetColorU32(hexColor(palette::blood)));
+        drawText(fontRegular, 16.0f, p.x + 18, p.y + 14, white, "You listened for");
+        drawText(fontBold, 40.0f, p.x + 18, p.y + 36, white, formatDuration(sum.seconds).c_str());
+        std::string devices;
+        for (std::size_t i = 0; i < sum.devices.size(); i++) devices += (i ? " + " : "") + sum.devices[i];
+        std::string since = "since " + formatDate(sum.since) + "  \xC2\xB7  " + devices;
+        drawText(fontRegular, 15.0f, p.x + 18, p.y + 88, white, fitTextIn(fontRegular, 15.0f, since, width - 36).c_str());
+        ImGui::Dummy(ImVec2(width, h));
+    }
+    ImGui::Spacing();
+
+    // --- tiles
+    struct Tile { std::string value; const char* label; };
+    std::vector<Tile> tiles = {
+        { std::to_string(sum.sessions), "sessions" },
+        { formatDuration(sum.averageSession), "average session" },
+        { formatDuration(sum.longestSession), "longest session" },
+        { std::to_string(sum.plays), "songs played" },
+        { std::to_string(sum.fullPlays), "played to the end" },
+        { std::to_string(sum.skips), "skipped" },
+        { std::to_string(sum.songsHeard), "different songs" },
+        { std::to_string(sum.artistsHeard), "artists" },
+        { std::to_string(sum.daysListened), "days with music" },
+        { std::to_string(sum.longestStreak), "days in a row (best)" },
+    };
+    const int columns = width > 520 ? 3 : 2;
+    float gap = 8.0f;
+    float tileW = (width - gap * (columns - 1)) / columns;
+    float tileH = 66.0f;
+    ImVec2 start = ImGui::GetCursorScreenPos();
+    for (std::size_t i = 0; i < tiles.size(); i++) {
+        float x = start.x + (i % columns) * (tileW + gap);
+        float y = start.y + (i / columns) * (tileH + gap);
+        dl->AddRectFilled(ImVec2(x, y), ImVec2(x + tileW, y + tileH), surface, 10.0f);
+        drawText(fontBold, 24.0f, x + 12, y + 8, white, fitTextIn(fontBold, 24.0f, tiles[i].value, tileW - 24).c_str());
+        drawText(fontRegular, 14.0f, x + 12, y + 40, subtle, tiles[i].label);
+    }
+    int rows = static_cast<int>((tiles.size() + columns - 1) / columns);
+    ImGui::Dummy(ImVec2(width, rows * (tileH + gap)));
+
+    // --- top lists
+    auto times = [](int n, const char* one, const char* many) { return std::to_string(n) + " " + (n == 1 ? one : many); };
+    auto ranking = [&](const char* title, const std::vector<StatsSummary::Entry>& entries, auto detail) {
+        if (entries.empty()) return;
+        ImGui::Spacing();
+        ImGui::PushFont(fontBold, 20.0f);
+        ImGui::TextUnformatted(title);
+        ImGui::PopFont();
+        for (std::size_t i = 0; i < entries.size(); i++) {
+            const StatsSummary::Entry& e = entries[i];
+            ImGui::TextColored(hexColor(i == 0 ? palette::crimson : palette::muted), "%zu", i + 1);
+            ImGui::SameLine(30.0f);
+            ImGui::TextUnformatted(e.name.c_str());
+            ImGui::SameLine();
+            ImGui::TextDisabled("%s", detail(e).c_str());
+        }
+    };
+    auto by = [](const StatsSummary::Entry& e) { return e.detail.empty() ? std::string() : e.detail + "  \xC2\xB7  "; };
+    ranking("Top songs", sum.topSongs, [&](const StatsSummary::Entry& e) {
+        return by(e) + times(e.plays, "play", "plays") + ", " + formatDuration(e.seconds);
+    });
+    if (!sum.allSongs.empty()) {
+        std::string label = "See all " + std::to_string(sum.allSongs.size()) + " songs";
+        if (ImGui::Button(label.c_str())) showTopSongs = true;
+    }
+    ranking("Top artists", sum.topArtists, [&](const StatsSummary::Entry& e) {
+        return formatDuration(e.seconds) + ", " + times(e.plays, "play", "plays");
+    });
+    ranking("Played to the end most", sum.mostFinished, [&](const StatsSummary::Entry& e) {
+        return by(e) + times(e.fullPlays, "time", "times");
+    });
+    ranking("Skipped most", sum.mostSkipped, [&](const StatsSummary::Entry& e) {
+        return by(e) + times(e.skips, "skip", "skips");
+    });
+
+    // --- when you listen: a bar per hour of the day
+    ImGui::Spacing();
+    ImGui::PushFont(fontBold, 20.0f);
+    ImGui::TextUnformatted("When you listen");
+    ImGui::PopFont();
+    {
+        ImVec2 p = ImGui::GetCursorScreenPos();
+        float chartH = 90.0f;
+        double most = *std::max_element(sum.hours.begin(), sum.hours.end());
+        float barGap = 4.0f;
+        float barW = (width - barGap * 23) / 24;
+        for (int h = 0; h < 24; h++) {
+            float x = p.x + h * (barW + barGap);
+            float bh = most > 0 ? static_cast<float>(sum.hours[h] / most) * chartH : 0.0f;
+            dl->AddRectFilled(ImVec2(x, p.y), ImVec2(x + barW, p.y + chartH), surface, 2.0f);
+            if (bh > 0) dl->AddRectFilled(ImVec2(x, p.y + chartH - bh), ImVec2(x + barW, p.y + chartH), h == sum.topHour ? bright : crimson, 2.0f);
+            if (h % 6 == 0) {
+                char label[8];
+                std::snprintf(label, sizeof(label), "%02d:00", h);
+                drawText(fontRegular, 13.0f, x, p.y + chartH + 4, subtle, label);
+            }
+        }
+        ImGui::Dummy(ImVec2(width, chartH + 26));
+    }
+    static const char* weekdays[] = { "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday" };
+    if (sum.topHour >= 0) ImGui::Text("Favourite hour:  %02d:00 - %02d:00", sum.topHour, (sum.topHour + 1) % 24);
+    if (sum.topWeekday >= 0) ImGui::Text("Favourite day:  %s", weekdays[sum.topWeekday]);
+    if (!sum.topDay.empty()) ImGui::Text("Biggest day:  %s (%s)", formatDay(sum.topDay).c_str(), formatDuration(sum.topDaySeconds).c_str());
+
+    ImGui::Spacing();
+    ImGui::TextDisabled("Sync on the iPhone to add its stats to these.");
+    ImGui::End();
+}
+
+// Every song you listened to, in a table. Click a column header to rank by it.
+void UI::drawTopSongs() {
+    ImGui::SetNextWindowSize(ImVec2(760, 600), ImGuiCond_Appearing);
+    if (!ImGui::Begin("Top songs", &showTopSongs)) {
+        ImGui::End();
+        return;
+    }
+    using E = StatsSummary::Entry;
+    std::vector<E> songs = statsSummary.allSongs;
+    if (songs.empty()) {
+        ImGui::TextDisabled("No songs yet. Play some music and they show up here.");
+        ImGui::End();
+        return;
+    }
+
+    ImGuiTableFlags flags = ImGuiTableFlags_Sortable | ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY |
+                            ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_Resizable;
+    if (ImGui::BeginTable("topsongs", 7, flags)) {
+        ImGui::TableSetupScrollFreeze(0, 1); // the header stays visible while scrolling
+        ImGui::TableSetupColumn("#", ImGuiTableColumnFlags_NoSort | ImGuiTableColumnFlags_WidthFixed, 36.0f);
+        ImGui::TableSetupColumn("Song", ImGuiTableColumnFlags_WidthStretch, 2.0f);
+        ImGui::TableSetupColumn("Artist", ImGuiTableColumnFlags_WidthStretch, 1.2f);
+        ImGui::TableSetupColumn("Plays", ImGuiTableColumnFlags_DefaultSort | ImGuiTableColumnFlags_PreferSortDescending | ImGuiTableColumnFlags_WidthFixed, 60.0f);
+        ImGui::TableSetupColumn("Time", ImGuiTableColumnFlags_PreferSortDescending | ImGuiTableColumnFlags_WidthFixed, 80.0f);
+        ImGui::TableSetupColumn("Full", ImGuiTableColumnFlags_PreferSortDescending | ImGuiTableColumnFlags_WidthFixed, 50.0f);
+        ImGui::TableSetupColumn("Skips", ImGuiTableColumnFlags_PreferSortDescending | ImGuiTableColumnFlags_WidthFixed, 50.0f);
+        ImGui::TableHeadersRow();
+
+        // sort the list by the column that was clicked
+        if (ImGuiTableSortSpecs* specs = ImGui::TableGetSortSpecs(); specs != nullptr && specs->SpecsCount > 0) {
+            const ImGuiTableColumnSortSpecs& spec = specs->Specs[0];
+            bool down = spec.SortDirection == ImGuiSortDirection_Descending;
+            std::stable_sort(songs.begin(), songs.end(), [&](const E& a, const E& b) {
+                int c = 0;
+                switch (spec.ColumnIndex) {
+                    case 1: c = toLower(a.name).compare(toLower(b.name)); break;
+                    case 2: c = toLower(a.detail).compare(toLower(b.detail)); break;
+                    case 3: c = a.plays - b.plays; break;
+                    case 4: c = a.seconds < b.seconds ? -1 : a.seconds > b.seconds ? 1 : 0; break;
+                    case 5: c = a.fullPlays - b.fullPlays; break;
+                    case 6: c = a.skips - b.skips; break;
+                }
+                if (c == 0) return a.seconds > b.seconds;
+                return down ? c > 0 : c < 0;
+            });
+        }
+
+        ImGuiListClipper clipper;
+        clipper.Begin(static_cast<int>(songs.size()));
+        while (clipper.Step()) {
+            for (int i = clipper.DisplayStart; i < clipper.DisplayEnd; i++) {
+                const E& e = songs[static_cast<std::size_t>(i)];
+                ImGui::TableNextRow();
+                ImGui::TableNextColumn();
+                if (i < 3) ImGui::TextColored(hexColor(palette::crimson), "%d", i + 1);
+                else ImGui::TextDisabled("%d", i + 1);
+                ImGui::TableNextColumn();
+                ImGui::TextUnformatted(e.name.c_str());
+                ImGui::TableNextColumn();
+                ImGui::TextDisabled("%s", e.detail.c_str());
+                ImGui::TableNextColumn();
+                ImGui::Text("%d", e.plays);
+                ImGui::TableNextColumn();
+                ImGui::TextUnformatted(formatDuration(e.seconds).c_str());
+                ImGui::TableNextColumn();
+                ImGui::Text("%d", e.fullPlays);
+                ImGui::TableNextColumn();
+                ImGui::Text("%d", e.skips);
+            }
+        }
+        ImGui::EndTable();
+    }
+    ImGui::End();
 }

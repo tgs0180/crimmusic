@@ -2,6 +2,7 @@
 class Player;
 class Library;
 class SoundCloud;
+class Stats;
 struct SDL_Window;
 struct SDL_Renderer;
 #include <string>
@@ -13,6 +14,7 @@ struct SDL_Renderer;
 #include "LyricsMaker.hpp"
 #include"imgui.h"
 #include "Track.hpp"
+#include "Stats.hpp"
 
 struct Area {
     float x, y, w, h;
@@ -29,7 +31,7 @@ class UI {
 
         bool init();
         bool processEvents();
-        void draw(Player& player, Library& library, SoundCloud& soundcloud);
+        void draw(Player& player, Library& library, SoundCloud& soundcloud, Stats& stats);
         bool takeChosenFolder(std::filesystem::path& out);
         bool NowPlayingTarget{false};
         float nowPlayingSlide{0.0f};
@@ -112,6 +114,14 @@ class UI {
         void layoutDesktop(Area full, const Track& track, Player& player, Library& library);
 
         bool desktopLayout{false};
+
+        // listening stats window ("wrapped")
+        void drawStats(Stats& stats);
+        void drawTopSongs();
+        bool showTopSongs{false};
+        bool showStats{false};
+        StatsSummary statsSummary;
+        float statsAge{0.0f};
 
         ImFont* fontRegular{nullptr};
         ImFont* fontBold{nullptr};

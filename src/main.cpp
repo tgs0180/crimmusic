@@ -7,6 +7,8 @@
 #include "Settings.hpp"
 #include "Mpris.hpp"
 #include "Discord.hpp"
+#include "Stats.hpp"
+#include <cstdlib>
 
 namespace fs = std::filesystem;
 
@@ -33,10 +35,22 @@ int main(int argc, char* argv[]){
     UI ui;
     if (!ui.init()) return 1;
 
+    // Listening stats. The iPhone app's stats land in the same folder when
+    // you sync (crimserver saves them there), so the stats window adds them up.
+    Stats stats;
+    const char* home = std::getenv("HOME");
+    stats.open(fs::path(home ? home : ".") / ".local" / "share" / "crimmusic" / "stats", "PC", "pc");
+
     while (ui.processEvents()) {
         mpris.poll();
         discord.poll(player, library);
+
+        // Count listening time for the current song.
+        if (library.empty()) stats.update(false, {}, 0.0f, nullptr);
+        else stats.update(player.isPlaying(), library.currentSong(), player.length(), &library.song(library.currentIndex()));
+
         if (player.isFinished()) {
+            stats.songEnded();
             if (library.repeatMode() == RepeatMode::One) player.play(library.currentSong());
             else if (library.repeatMode() == RepeatMode::Off) {
                 if (library.atEnd()) player.stop();
@@ -59,10 +73,11 @@ int main(int argc, char* argv[]){
         if (soundcloud.takeFinishedDownloads()) {
             library.rescan();
         }
-        ui.draw(player, library, soundcloud);
+        ui.draw(player, library, soundcloud, stats);
     }
     settings.volume = player.volume();
     settings.save();
+    stats.save();
     return 0;
 }
 
