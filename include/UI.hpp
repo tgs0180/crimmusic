@@ -15,6 +15,7 @@ struct SDL_Renderer;
 #include"imgui.h"
 #include "Track.hpp"
 #include "Stats.hpp"
+#include "Recommend.hpp"
 
 struct Area {
     float x, y, w, h;
@@ -122,6 +123,13 @@ class UI {
         bool showStats{false};
         StatsSummary statsSummary;
         float statsAge{0.0f};
+
+        // song recommendations ("For you"), from Deezer
+        void drawForYou(Player& player, Library& library, SoundCloud& soundcloud, Stats& stats);
+        void refreshForYou(Library& library, Stats& stats);
+        static int httpGet(const std::string& url, const Recommender::Query& query, std::string& body);
+        Recommender recommender{&UI::httpGet};
+        bool showForYou{false};
 
         ImFont* fontRegular{nullptr};
         ImFont* fontBold{nullptr};

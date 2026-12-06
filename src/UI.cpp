@@ -401,6 +401,9 @@ void UI::draw(Player &player, Library &library, SoundCloud &soundcloud, Stats &s
             showTopSongs = true;
             statsAge = 1e9f;
         }
+        if (ImGui::MenuItem("For you")) {
+            showForYou = true;
+        }
         ImGui::Separator();
         if (ImGui::MenuItem("Quit")) quit = true;
         
@@ -412,6 +415,11 @@ void UI::draw(Player &player, Library &library, SoundCloud &soundcloud, Stats &s
     if (ImGui::Button("Stats")) {
         showStats = !showStats;
         statsAge = 1e9f; // read the numbers again now
+    }
+
+    ImGui::SameLine();
+    if (ImGui::Button("For you")) {
+        showForYou = !showForYou;
     }
 
     ImGui::SameLine();
@@ -471,7 +479,8 @@ void UI::draw(Player &player, Library &library, SoundCloud &soundcloud, Stats &s
     }
     else {
         const Track& playing = library.song(library.currentIndex());
-        ImGui::Text("Now playing: %s - %s", playing.title.c_str(), playing.artist.c_str());
+        if (Recommender::isPreview(player.file())) ImGui::Text("Preview: %s", player.file().stem().string().c_str());
+        else ImGui::Text("Now playing: %s - %s", playing.title.c_str(), playing.artist.c_str());
         if (ImGui::IsItemHovered()) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
         if (ImGui::IsItemClicked()) {NowPlayingTarget = true; JustOpened = true;}
     }
@@ -569,6 +578,16 @@ void UI::draw(Player &player, Library &library, SoundCloud &soundcloud, Stats &s
             }
         }
         drawTopSongs();
+    }
+
+    // A recommended song finished downloading: add it to the library.
+    if (!recommender.takeFinished().empty()) library.rescan();
+    // A preview finished downloading: play it. Previews that stopped playing get deleted.
+    std::filesystem::path preview = recommender.takePreviewToPlay();
+    if (!preview.empty()) player.play(preview);
+    recommender.cleanPreviews(player.file());
+    if (showForYou) {
+        drawForYou(player, library, soundcloud, stats);
     }
 
     if (showEditLyrics) {
@@ -1637,6 +1656,174 @@ void UI::drawTopSongs() {
             }
         }
         ImGui::EndTable();
+    }
+    ImGui::End();
+}
+
+// ------------------------------------------------------------------ "For you"
+// HTTP GET for the recommendations (Deezer), done with curl like the lyrics.
+int UI::httpGet(const std::string& url, const Recommender::Query& query, std::string& body) {
+    std::vector<std::string> args = { "curl", "-s", "-m", "10", "-A", "crimmusic (https://github.com/tgs0180/crimmusic)",
+                                      "-w", "\n%{http_code}", "-G", url };
+    for (const auto& [name, value] : query) {
+        args.push_back("--data-urlencode");
+        args.push_back(name + "=" + value);
+    }
+    std::vector<const char*> argv;
+    for (const std::string& arg : args) argv.push_back(arg.c_str());
+    argv.push_back(nullptr);
+
+    SDL_Process* process = SDL_CreateProcess(argv.data(), true);
+    if (process == nullptr) return 0;
+    size_t size = 0;
+    int exitCode = -1;
+    std::string output;
+    void* data = SDL_ReadProcess(process, &size, &exitCode);
+    if (data != nullptr) {
+        output.assign(static_cast<char*>(data), size);
+        SDL_free(data);
+    }
+    SDL_DestroyProcess(process);
+    if (exitCode != 0) return 0;
+
+    // curl put the status code on the last line (because of -w).
+    std::size_t newline = output.rfind('\n');
+    if (newline == std::string::npos) return 0;
+    body = output.substr(0, newline);
+    return std::atoi(output.c_str() + newline + 1);
+}
+
+void UI::refreshForYou(Library& library, Stats& stats) {
+    std::vector<Track> songs;
+    for (std::size_t i = 0; i < library.size(); i++) songs.push_back(library.song(i));
+    recommender.refresh(stats.summary(), songs);
+}
+
+// Search YouTube for the song and download the top result into folder.
+// Runs on a background thread (for downloads and previews).
+static bool fetchFromYouTube(const Recommendation& wanted, const std::filesystem::path& folder,
+                             std::filesystem::path& saved, std::string& error) {
+    std::vector<RemoteTrack> results;
+    if (!SoundCloud::runSearch(wanted.searchQuery(), Source::YouTube, results, error)) return false;
+    if (results.empty()) {
+        error = "Nothing found on YouTube";
+        return false;
+    }
+    std::string name = wanted.fileName();
+    if (!SoundCloud::runDownload(results.front(), folder, error, name)) return false;
+    saved = folder / (name + ".mp3");
+    return true;
+}
+
+void UI::drawForYou(Player& player, Library& library, SoundCloud& soundcloud, Stats& stats) {
+    RecommendSnapshot snap = recommender.snapshot();
+    if (snap.state == RecommendState::Idle) {
+        refreshForYou(library, stats); // the first time it's opened
+        snap = recommender.snapshot();
+    }
+
+    ImGui::SetNextWindowSize(ImVec2(820, 560), ImGuiCond_Appearing);
+    if (!ImGui::Begin("For you", &showForYou)) {
+        ImGui::End();
+        return;
+    }
+
+    bool loading = snap.state == RecommendState::Loading;
+    ImGui::BeginDisabled(loading);
+    if (ImGui::Button("New suggestions")) refreshForYou(library, stats);
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+    if (!snap.seeds.empty()) {
+        std::string based = "Based on ";
+        for (std::size_t i = 0; i < snap.seeds.size(); i++) based += (i ? ", " : "") + snap.seeds[i];
+        ImGui::TextDisabled("%s", based.c_str());
+    }
+
+    std::filesystem::path folder = soundcloud.downloadPath();
+    if (folder.empty()) ImGui::TextColored(hexColor(palette::crimson), "Choose a music folder first (menu), so downloads have somewhere to go.");
+
+    if (loading) {
+        ImGui::Text("Finding songs you might like...");
+    }
+    else if (snap.state == RecommendState::Error) {
+        ImGui::TextColored(hexColor(palette::crimson), "%s", snap.error.c_str());
+    }
+    else if (snap.state == RecommendState::Ready && snap.songs.empty()) {
+        ImGui::TextDisabled("No new songs found. Try again later or play some other artists.");
+    }
+    else if (snap.state == RecommendState::Ready) {
+        ImGui::TextDisabled("Play and Download search YouTube for the song and use the top result. Played songs are deleted again when something else plays.");
+        ImGuiTableFlags flags = ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_Resizable;
+        if (ImGui::BeginTable("foryou", 6, flags)) {
+            ImGui::TableSetupScrollFreeze(0, 1);
+            ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed, 80.0f);
+            ImGui::TableSetupColumn("Song", ImGuiTableColumnFlags_WidthStretch, 2.0f);
+            ImGui::TableSetupColumn("Artist", ImGuiTableColumnFlags_WidthStretch, 1.3f);
+            ImGui::TableSetupColumn("Because you like", ImGuiTableColumnFlags_WidthStretch, 1.0f);
+            ImGui::TableSetupColumn("Length", ImGuiTableColumnFlags_WidthFixed, 60.0f);
+            ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed, 120.0f);
+            ImGui::TableHeadersRow();
+            for (std::size_t i = 0; i < snap.songs.size(); i++) {
+                const Recommendation& song = snap.songs[i];
+                ImGui::PushID(static_cast<int>(i));
+                ImGui::TableNextRow();
+
+                // play: download into the temp folder, then play it
+                ImGui::TableNextColumn();
+                bool loaded = song.preview == Recommendation::Preview::Ready && player.file() == song.previewFile;
+                switch (song.preview) {
+                    case Recommendation::Preview::Loading:
+                        ImGui::TextDisabled("Loading...");
+                        break;
+                    case Recommendation::Preview::Failed:
+                        if (ImGui::SmallButton("Failed")) recommender.preview(i, fetchFromYouTube);
+                        if (ImGui::IsItemHovered() && !song.previewError.empty()) ImGui::SetTooltip("%s - click to try again", song.previewError.c_str());
+                        break;
+                    default:
+                        if (loaded) {
+                            if (ImGui::SmallButton(player.isPlaying() ? "Pause" : "Resume")) player.togglePause();
+                        }
+                        else if (ImGui::SmallButton("Play")) recommender.preview(i, fetchFromYouTube);
+                        break;
+                }
+
+                ImGui::TableNextColumn();
+                if (loaded) ImGui::TextColored(hexColor(palette::crimson), "%s", song.title.c_str());
+                else ImGui::TextUnformatted(song.title.c_str());
+                if (!song.album.empty() && ImGui::IsItemHovered()) ImGui::SetTooltip("%s", song.album.c_str());
+                ImGui::TableNextColumn();
+                ImGui::TextUnformatted(song.artist.c_str());
+                ImGui::TableNextColumn();
+                ImGui::TextDisabled("%s", song.because.c_str());
+                ImGui::TableNextColumn();
+                int minutes, seconds;
+                splitTime(song.duration, minutes, seconds);
+                ImGui::Text("%d:%02d", minutes, seconds);
+                ImGui::TableNextColumn();
+
+                bool start = false;
+                switch (song.download) {
+                    case Recommendation::Download::None:
+                        ImGui::BeginDisabled(folder.empty());
+                        start = ImGui::SmallButton("Download");
+                        ImGui::EndDisabled();
+                        break;
+                    case Recommendation::Download::Busy:
+                        ImGui::TextDisabled("Downloading...");
+                        break;
+                    case Recommendation::Download::Done:
+                        ImGui::Text("In library");
+                        break;
+                    case Recommendation::Download::Failed:
+                        start = ImGui::SmallButton("Failed - retry");
+                        if (ImGui::IsItemHovered() && !song.error.empty()) ImGui::SetTooltip("%s", song.error.c_str());
+                        break;
+                }
+                if (start && !folder.empty()) recommender.download(i, fetchFromYouTube, folder);
+                ImGui::PopID();
+            }
+            ImGui::EndTable();
+        }
     }
     ImGui::End();
 }

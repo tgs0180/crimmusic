@@ -19,6 +19,7 @@ class Player {
         float length();
         void seek(float seconds);
         void stop();
+        const std::filesystem::path& file() const { return current; } // empty = nothing loaded
         ~Player();
 
     private:
@@ -26,4 +27,5 @@ class Player {
         ma_sound sound;
         bool engineReady = false;
         bool soundLoaded = false;
+        std::filesystem::path current;
 };

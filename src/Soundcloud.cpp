@@ -81,10 +81,16 @@ void SoundCloud::startSearch(const std::string &query, Source source) {
 
 
 
-bool SoundCloud::runDownload(const RemoteTrack &track, const std::filesystem::path &folder, std::string &error) {
+bool SoundCloud::runDownload(const RemoteTrack &track, const std::filesystem::path &folder, std::string &error, const std::string& fileName) {
     std::string folderstr = folder.string();
-    const char* name = track.source == Source::YouTube ? "%(title)s.%(ext)s" : "%(uploader)s - %(title)s.%(ext)s";
-    const char* args[] = {"yt-dlp", "-x", "--audio-format", "mp3","--embed-thumbnail", "--embed-metadata", "--no-playlist", "--no-warnings", "-P", folderstr.c_str(), "-o", name, "--", track.url.c_str(), nullptr};
+    std::string name = track.source == Source::YouTube ? "%(title)s.%(ext)s" : "%(uploader)s - %(title)s.%(ext)s";
+    if (!fileName.empty()) {
+        // yt-dlp reads "%(...)s" in the name as a field, so a real % must be written as %%.
+        name.clear();
+        for (char c : fileName) name += c == '%' ? std::string("%%") : std::string(1, c);
+        name += ".%(ext)s";
+    }
+    const char* args[] = {"yt-dlp", "-x", "--audio-format", "mp3","--embed-thumbnail", "--embed-metadata", "--no-playlist", "--no-warnings", "-P", folderstr.c_str(), "-o", name.c_str(), "--", track.url.c_str(), nullptr};
     SDL_Process* process = SDL_CreateProcess(args, true);
     if (process == nullptr) {
         error = "Could not start yt-dlp";

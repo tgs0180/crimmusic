@@ -8,6 +8,7 @@
 #include "Mpris.hpp"
 #include "Discord.hpp"
 #include "Stats.hpp"
+#include "Recommend.hpp"
 #include <cstdlib>
 
 namespace fs = std::filesystem;
@@ -45,8 +46,8 @@ int main(int argc, char* argv[]){
         mpris.poll();
         discord.poll(player, library);
 
-        // Count listening time for the current song.
-        if (library.empty()) stats.update(false, {}, 0.0f, nullptr);
+        // Count listening time for the current song (not for previews from "For you").
+        if (library.empty() || Recommender::isPreview(player.file())) stats.update(false, {}, 0.0f, nullptr);
         else stats.update(player.isPlaying(), library.currentSong(), player.length(), &library.song(library.currentIndex()));
 
         if (player.isFinished()) {

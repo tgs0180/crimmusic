@@ -16,12 +16,14 @@ bool Player::play(const std::filesystem::path &file) {
         ma_sound_uninit(&sound);
         soundLoaded = false;
     }
+    current.clear();
     ma_result result = ma_sound_init_from_file(&engine, file.string().c_str(), MA_SOUND_FLAG_STREAM, NULL, NULL, &sound);
     if (result != MA_SUCCESS) {
         std::cerr << "Failed loading a song" << "\n";    
         return false;
     }
     soundLoaded = true;
+    current = file;
     ma_sound_start(&sound);
     return true;
 }
@@ -74,6 +76,7 @@ void Player::togglePause() {
 void Player::stop() {
     if (soundLoaded) ma_sound_uninit(&sound);
     soundLoaded = false;
+    current.clear();
 }
 
 Player::~Player() {

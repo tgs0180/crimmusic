@@ -41,9 +41,11 @@ class SoundCloud {
         SoundCloud& operator=(const SoundCloud&) = delete;
         void startSearch(const std::string& query, Source source);
         SearchSnapshot snapshot();
-        static bool runDownload(const RemoteTrack& track, const std::filesystem::path& folder, std::string& error);
+        // fileName: what to call the MP3 (without ".mp3"); empty = the name from the site.
+        static bool runDownload(const RemoteTrack& track, const std::filesystem::path& folder, std::string& error, const std::string& fileName = "");
         void startDownload(const RemoteTrack& track);
         void setDownloadFolder(const std::filesystem::path& folder);
+        const std::filesystem::path& downloadPath() const { return downloadFolder; }
         bool takeFinishedDownloads();
 
     private:
