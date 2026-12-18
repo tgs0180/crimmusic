@@ -40,6 +40,10 @@ jobs:
         run: |
           APP=build-ios/Release-iphoneos/crimmusic.app
           ls "$APP"
+          # Without its fonts the app can't show any text, so stop here if one is missing.
+          for FONT in Inter_18pt-Regular Inter_18pt-SemiBold Inter_18pt-Bold NotoSansMath-Regular; do
+            test -s "$APP/assets/fonts/$FONT.ttf" || { echo "::error::$FONT.ttf is missing from the app"; exit 1; }
+          done
           # sips is a macOS image tool; iOS wants the icon at these exact sizes.
           sips -z 120 120 assets/crimmusic.png --out "$APP/AppIcon60x60@2x.png"
           sips -z 180 180 assets/crimmusic.png --out "$APP/AppIcon60x60@3x.png"
