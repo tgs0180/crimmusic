@@ -6,7 +6,9 @@
 #include "CoverCache.hpp"
 #include "Lyrics.hpp"
 #include "Online.hpp"
+#include "Panels.hpp"
 #include "Recommend.hpp"
+#include "Session.hpp"
 #include "Stats.hpp"
 #include "Sync.hpp"
 #include "Track.hpp"
@@ -43,7 +45,7 @@ class UI {
 
         bool init();
         bool processEvents();
-        void draw(Player& player, Library& library);
+        void draw(Player& player, Library& library, Session& session);
 
         bool inBackground() const { return background; }
         bool takeRescanRequest();
@@ -68,6 +70,10 @@ class UI {
         CoverCache bigCovers{768};
         Lyrics lyrics;
 
+        Session* session = nullptr;  // set at the start of every draw()
+        Panels panels;               // queue, playlists, sound, awards...
+        SoundView soundView;         // the visualizer
+
         Touch touch;
         void readTouch();
         bool tapped(const Area& area) const;
@@ -81,6 +87,8 @@ class UI {
         void drawLibrary(Player& player, Library& library, Area screen, float bottom, bool input);
         void drawHeader(Library& library, Area a, bool input);
         void drawSongList(Player& player, Library& library, Area a, bool input);
+        void drawSongGrid(Player& player, Library& library, Area a, float top, const std::vector<std::size_t>& shown, const std::vector<std::string>& sung, bool input);
+        void openSong(Player& player, Library& library, std::size_t index);
         void drawEmpty(Area a, const char* title, const char* text);
         void drawMiniPlayer(Player& player, Library& library, Area a, bool input);
         void drawToast(Area above);
@@ -141,7 +149,8 @@ class UI {
         void drawNpCover(Area a, const Track& track, float alpha);
         void drawNpProgress(Player& player, Area a, bool input);
         void drawNpControls(Player& player, Library& library, Area a, bool input);
-        void drawNpLyrics(Player& player, const Track& track, Area a);
+        void drawNpLyrics(Player& player, const Track& track, Area a, bool input);
+        void drawNpTools(Library& library, Area a, bool input);
 
         float lyricScroll = 0.0f;
         std::filesystem::path lyricSong;

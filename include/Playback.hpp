@@ -47,16 +47,4 @@ namespace playback {
         library.previous();
         player.play(library.currentSong());
     }
-
-    // What to do when a song reaches its end.
-    inline void songFinished(Player& player, Library& library) {
-        if (library.empty()) return;
-        if (library.repeatMode() == RepeatMode::One) player.play(library.currentSong());
-        else if (library.repeatMode() == RepeatMode::Off && library.atEnd()) {
-            // End of the list: rewind and pause, so the mini player stays visible.
-            player.pause();
-            player.seek(0.0f);
-        }
-        else next(player, library);
-    }
 }

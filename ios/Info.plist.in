@@ -66,6 +66,10 @@
     <key>NSLocalNetworkUsageDescription</key>
     <string>crimmusic searches SoundCloud and YouTube through crimserver on your computer.</string>
 
+    <!-- "Save Image" in the share sheet (Wrapped and lyrics pictures) -->
+    <key>NSPhotoLibraryAddUsageDescription</key>
+    <string>crimmusic saves the pictures you share to your photos.</string>
+
     <!-- Dark look, portrait only, plain launch screen -->
     <key>UIUserInterfaceStyle</key>
     <string>Dark</string>

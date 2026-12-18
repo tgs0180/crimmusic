@@ -1,4 +1,5 @@
 #include "UI.hpp"
+#include "Icons.hpp"
 #include "Library.hpp"
 #include "Platform.hpp"
 #include "Playback.hpp"
@@ -97,194 +98,6 @@ static std::string formatDate(long long when) {
 static float easeOut(float t) {
     float inv = 1.0f - t;
     return 1.0f - inv * inv * inv;
-}
-
-// ------------------------------------------------------------------ icons
-// Vector icons, so they stay sharp on a 3x iPhone screen. Coordinates are on a
-// 24x24 grid (like the Lucide icon set the desktop app uses), scaled to `size`.
-namespace icon {
-    struct Grid {
-        float cx, cy, s;
-        ImVec2 operator()(float x, float y) const { return ImVec2(cx + (x - 12.0f) * s, cy + (y - 12.0f) * s); }
-    };
-
-    static void play(ImDrawList* dl, float cx, float cy, float size, ImU32 c) {
-        Grid g{cx, cy, size / 24.0f};
-        dl->AddTriangleFilled(g(7, 4), g(20, 12), g(7, 20), c);
-    }
-
-    static void pause(ImDrawList* dl, float cx, float cy, float size, ImU32 c) {
-        Grid g{cx, cy, size / 24.0f};
-        dl->AddRectFilled(g(6, 4), g(10, 20), c, size * 0.06f);
-        dl->AddRectFilled(g(14, 4), g(18, 20), c, size * 0.06f);
-    }
-
-    static void next(ImDrawList* dl, float cx, float cy, float size, ImU32 c) {
-        Grid g{cx, cy, size / 24.0f};
-        dl->AddTriangleFilled(g(4, 4.5f), g(16.5f, 12), g(4, 19.5f), c);
-        dl->AddRectFilled(g(17.5f, 4.5f), g(20.5f, 19.5f), c, size * 0.04f);
-    }
-
-    static void previous(ImDrawList* dl, float cx, float cy, float size, ImU32 c) {
-        Grid g{cx, cy, size / 24.0f};
-        dl->AddTriangleFilled(g(20, 4.5f), g(20, 19.5f), g(7.5f, 12), c);
-        dl->AddRectFilled(g(3.5f, 4.5f), g(6.5f, 19.5f), c, size * 0.04f);
-    }
-
-    static void shuffle(ImDrawList* dl, float cx, float cy, float size, ImU32 c) {
-        Grid g{cx, cy, size / 24.0f};
-        float w = std::max(1.5f, size * 0.085f);
-        dl->PathLineTo(g(2, 18)); dl->PathLineTo(g(4, 18));
-        dl->PathBezierCubicCurveTo(g(10, 18), g(10.5f, 6), g(16.5f, 6));
-        dl->PathLineTo(g(21, 6));
-        dl->PathStroke(c, 0, w);
-        dl->PathLineTo(g(2, 6)); dl->PathLineTo(g(4, 6));
-        dl->PathBezierCubicCurveTo(g(10, 6), g(10.5f, 18), g(16.5f, 18));
-        dl->PathLineTo(g(21, 18));
-        dl->PathStroke(c, 0, w);
-        ImVec2 top[3] = { g(18, 2.5f), g(21.5f, 6), g(18, 9.5f) };
-        ImVec2 bottom[3] = { g(18, 14.5f), g(21.5f, 18), g(18, 21.5f) };
-        dl->AddPolyline(top, 3, c, 0, w);
-        dl->AddPolyline(bottom, 3, c, 0, w);
-    }
-
-    static void repeat(ImDrawList* dl, float cx, float cy, float size, ImU32 c) {
-        Grid g{cx, cy, size / 24.0f};
-        float s = size / 24.0f;
-        float w = std::max(1.5f, size * 0.085f);
-        const float pi = 3.14159265f;
-        dl->PathLineTo(g(3, 11));
-        dl->PathArcTo(g(7, 10), 4 * s, pi, pi * 1.5f);
-        dl->PathLineTo(g(21, 6));
-        dl->PathStroke(c, 0, w);
-        dl->PathLineTo(g(21, 13));
-        dl->PathArcTo(g(17, 14), 4 * s, 0.0f, pi * 0.5f);
-        dl->PathLineTo(g(3, 18));
-        dl->PathStroke(c, 0, w);
-        ImVec2 top[3] = { g(17, 2), g(21, 6), g(17, 10) };
-        ImVec2 bottom[3] = { g(7, 22), g(3, 18), g(7, 14) };
-        dl->AddPolyline(top, 3, c, 0, w);
-        dl->AddPolyline(bottom, 3, c, 0, w);
-    }
-
-    // Two arrows going round in a circle, for "sync".
-    static void sync(ImDrawList* dl, float cx, float cy, float size, ImU32 c) {
-        Grid g{cx, cy, size / 24.0f};
-        float s = size / 24.0f;
-        float w = std::max(1.5f, size * 0.085f);
-        const float pi = 3.14159265f;
-        ImVec2 centre = g(12, 12);
-        // Each arrow is half a circle (top one, then bottom one) with a point at its end.
-        for (float start : { pi * 1.05f, pi * 0.05f }) {
-            float end = start + pi * 0.8f;
-            dl->PathArcTo(centre, 8 * s, start, end);
-            dl->PathStroke(c, 0, w);
-            ImVec2 tip(centre.x + std::cos(end) * 8 * s, centre.y + std::sin(end) * 8 * s);
-            ImVec2 along(-std::sin(end), std::cos(end));   // the way the circle goes at the end
-            ImVec2 across(std::cos(end), std::sin(end));
-            dl->AddTriangleFilled(ImVec2(tip.x + along.x * 3.5f * s, tip.y + along.y * 3.5f * s),
-                                  ImVec2(tip.x - along.x * s + across.x * 3.5f * s, tip.y - along.y * s + across.y * 3.5f * s),
-                                  ImVec2(tip.x - along.x * s - across.x * 3.5f * s, tip.y - along.y * s - across.y * 3.5f * s), c);
-        }
-    }
-
-    static void plus(ImDrawList* dl, float cx, float cy, float size, ImU32 c) {
-        Grid g{cx, cy, size / 24.0f};
-        float w = std::max(2.0f, size * 0.1f);
-        dl->AddLine(g(12, 5), g(12, 19), c, w);
-        dl->AddLine(g(5, 12), g(19, 12), c, w);
-    }
-
-    static void search(ImDrawList* dl, float cx, float cy, float size, ImU32 c) {
-        Grid g{cx, cy, size / 24.0f};
-        float w = std::max(1.5f, size * 0.09f);
-        dl->AddCircle(g(11, 11), 7 * size / 24.0f, c, 0, w);
-        dl->AddLine(g(16.2f, 16.2f), g(21, 21), c, w);
-    }
-
-    static void cross(ImDrawList* dl, float cx, float cy, float size, ImU32 c) {
-        Grid g{cx, cy, size / 24.0f};
-        float w = std::max(1.5f, size * 0.09f);
-        dl->AddLine(g(6, 6), g(18, 18), c, w);
-        dl->AddLine(g(18, 6), g(6, 18), c, w);
-    }
-
-    static void chevronDown(ImDrawList* dl, float cx, float cy, float size, ImU32 c) {
-        Grid g{cx, cy, size / 24.0f};
-        ImVec2 points[3] = { g(5, 9), g(12, 16), g(19, 9) };
-        dl->AddPolyline(points, 3, c, 0, std::max(2.0f, size * 0.1f));
-    }
-
-    static void chevronLeft(ImDrawList* dl, float cx, float cy, float size, ImU32 c) {
-        Grid g{cx, cy, size / 24.0f};
-        ImVec2 points[3] = { g(15, 5), g(8, 12), g(15, 19) };
-        dl->AddPolyline(points, 3, c, 0, std::max(2.0f, size * 0.1f));
-    }
-
-    static void download(ImDrawList* dl, float cx, float cy, float size, ImU32 c) {
-        Grid g{cx, cy, size / 24.0f};
-        float w = std::max(1.5f, size * 0.09f);
-        dl->AddLine(g(12, 3), g(12, 15), c, w);
-        ImVec2 head[3] = { g(7, 10), g(12, 15), g(17, 10) };
-        dl->AddPolyline(head, 3, c, 0, w);
-        dl->AddLine(g(4, 20), g(20, 20), c, w);
-    }
-
-    static void check(ImDrawList* dl, float cx, float cy, float size, ImU32 c) {
-        Grid g{cx, cy, size / 24.0f};
-        ImVec2 points[3] = { g(4, 12.5f), g(9.5f, 18), g(20, 6) };
-        dl->AddPolyline(points, 3, c, 0, std::max(2.0f, size * 0.1f));
-    }
-
-    // A turning piece of a circle, for "busy".
-    static void spinner(ImDrawList* dl, float cx, float cy, float size, ImU32 c) {
-        float t = static_cast<float>(ImGui::GetTime()) * 6.0f;
-        dl->PathArcTo(ImVec2(cx, cy), size * 0.4f, t, t + 4.2f);
-        dl->PathStroke(c, 0, std::max(2.0f, size * 0.1f));
-    }
-
-    static void note(ImDrawList* dl, float cx, float cy, float size, ImU32 c) {
-        Grid g{cx, cy, size / 24.0f};
-        float s = size / 24.0f;
-        float w = std::max(1.5f, size * 0.08f);
-        ImVec2 stem[4] = { g(9, 18), g(9, 5), g(21, 3), g(21, 16) };
-        dl->AddPolyline(stem, 4, c, 0, w);
-        dl->AddCircleFilled(g(6, 18), 3 * s, c);
-        dl->AddCircleFilled(g(18, 16), 3 * s, c);
-    }
-
-    // A small bar chart, for "stats".
-    static void stats(ImDrawList* dl, float cx, float cy, float size, ImU32 c) {
-        Grid g{cx, cy, size / 24.0f};
-        float r = size * 0.05f;
-        dl->AddRectFilled(g(4, 13), g(8, 20), c, r);
-        dl->AddRectFilled(g(10, 5), g(14, 20), c, r);
-        dl->AddRectFilled(g(16, 9), g(20, 20), c, r);
-    }
-
-    // Two four-pointed stars, for "For you".
-    static void sparkle(ImDrawList* dl, float cx, float cy, float size, ImU32 c) {
-        Grid g{cx, cy, size / 24.0f};
-        auto star = [&](float x, float y, float r) {
-            float w = r * 0.28f;
-            ImVec2 points[8] = { g(x, y - r), g(x + w, y - w), g(x + r, y), g(x + w, y + w),
-                                 g(x, y + r), g(x - w, y + w), g(x - r, y), g(x - w, y - w) };
-            dl->AddConcavePolyFilled(points, 8, c);
-        };
-        star(10, 13, 9);
-        star(19, 5, 4);
-    }
-
-    // Three bouncing bars next to the song that's playing.
-    static void equalizer(ImDrawList* dl, float cx, float cy, float size, ImU32 c, bool moving) {
-        float t = static_cast<float>(ImGui::GetTime());
-        float barW = size * 0.2f;
-        for (int i = 0; i < 3; i++) {
-            float h = moving ? (0.35f + 0.65f * (0.5f + 0.5f * std::sin(t * (5.0f + i * 1.7f) + i * 1.3f))) : 0.35f;
-            float x = cx - size / 2 + i * (barW + size * 0.2f);
-            dl->AddRectFilled(ImVec2(x, cy + size / 2 - size * h), ImVec2(x + barW, cy + size / 2), c, barW * 0.4f);
-        }
-    }
 }
 
 // ------------------------------------------------------------------ setup
@@ -416,7 +229,7 @@ bool UI::takeRescanRequest() {
 
 void UI::showToast(const std::string& message) {
     toast = message;
-    toastTime = 2.5f;
+    toastTime = 2.5f + std::min(2.0f, message.size() * 0.02f);
 }
 
 // ------------------------------------------------------------------ touch
@@ -445,7 +258,8 @@ bool UI::tapped(const Area& area) const {
 }
 
 // ------------------------------------------------------------------ frame
-void UI::draw(Player& player, Library& library) {
+void UI::draw(Player& player, Library& library, Session& currentSession) {
+    session = &currentSession;
     covers.update(renderer);
     bigCovers.update(renderer);
     lyrics.update();
@@ -506,7 +320,9 @@ void UI::draw(Player& player, Library& library) {
     float step = dt / 0.3f;
     sheetSlide = std::clamp(sheetSlide + (sheetOpen ? step : -step), 0.0f, 1.0f);
     bool sheetVisible = sheetSlide > 0.0f;
-    bool libraryInput = !sheetOpen && sheetSlide == 0.0f;
+    // While the panel is open, only the panel reacts to your finger.
+    bool covered = panels.visible() || panels.celebrations.covering();
+    bool libraryInput = !sheetOpen && sheetSlide == 0.0f && !covered;
 
     ImGui::SetNextWindowPos(viewport->Pos);
     ImGui::SetNextWindowSize(viewport->Size);
@@ -522,10 +338,6 @@ void UI::draw(Player& player, Library& library) {
     drawLibrary(player, library, content, listBottom, libraryInput);
     if (!library.empty()) drawMiniPlayer(player, library, mini, libraryInput);
 
-    if (toastTime > 0.0f) {
-        toastTime -= dt;
-        drawToast(Area{ content.x, listBottom - 56, content.w, 44 });
-    }
     ImGui::End();
 
     if (sheetVisible) {
@@ -540,6 +352,18 @@ void UI::draw(Player& player, Library& library) {
         ImGui::End();
     }
 
+    // The panel with the queue, playlists, sound and so on, and the animations.
+    if (stats != nullptr) {
+        Panels::Env env{ player, library, *session, *stats, covers, bigCovers, lyrics, window, { fontRegular, fontSemiBold, fontBold } };
+        panels.draw(env, paint::Rect{ screen.x, screen.y, screen.w, screen.h }, insets.top, insets.bottom);
+    }
+    std::string message = panels.takeToast();
+    if (!message.empty()) showToast(message);
+    if (toastTime > 0.0f) {
+        toastTime -= dt;
+        drawToast(Area{ content.x, listBottom - 56, content.w, 44 });
+    }
+
     ImGui::Render();
     ImVec4 clear = hexColor(palette::base);
     SDL_SetRenderDrawColorFloat(renderer, clear.x, clear.y, clear.z, 1.0f);
@@ -549,6 +373,7 @@ void UI::draw(Player& player, Library& library) {
     ImVec2 scale = ImGui::GetIO().DisplayFramebufferScale;
     SDL_SetRenderScale(renderer, scale.x, scale.y);
     ImGui_ImplSDLRenderer3_RenderDrawData(ImGui::GetDrawData(), renderer);
+    panels.finishFrame(renderer, window);
     SDL_RenderPresent(renderer);
 }
 
@@ -593,26 +418,34 @@ void UI::drawHeader(Library& library, Area a, bool input) {
     float titleW = textWidth(fontBold, 32.0f, "Library");
     // (on narrow phones the buttons need that space, so it's left out there)
     float countEnd = a.x + side + titleW + 10 + textWidth(fontRegular, 14.0f, count);
-    float buttonsStart = a.x + a.w - side - 20.0f * 8 - 14 * 3 - 4;
+    float buttonsStart = a.x + a.w - side - 17.0f * 10 - 10 * 4 - 4;
     if (countEnd < buttonsStart) drawText(dl, fontRegular, 14.0f, a.x + side + titleW + 10, a.y + 24, col(palette::subtle), count);
 
     // Import button
-    float r = 20.0f;
-    float bx = a.x + a.w - side - r;
+    const float r = 17.0f, space = 10.0f;
+    // Menu button, all the way right: playlists, sound, awards...
+    float ux = a.x + a.w - side - r;
+    Area menuButton{ ux - r - 5, a.y + 27 - r - 6, (r + 5) * 2, (r + 6) * 2 };
+    bool menuHeld = input && touch.down && menuButton.contains(touch.startX, touch.startY) && !touch.moved;
+    dl->AddCircleFilled(ImVec2(ux, a.y + 27), r, col(menuHeld ? palette::overlay : palette::surface));
+    icon::menu(dl, ux, a.y + 27, 19.0f, col(palette::crimson));
+    if (input && tapped(menuButton)) panels.open(Page::Menu);
+
+    float bx = ux - r * 2 - space;
     float by = a.y + 8 + 19;
-    Area importButton{ bx - r - 6, by - r - 6, (r + 6) * 2, (r + 6) * 2 };
+    Area importButton{ bx - r - 5, by - r - 6, (r + 5) * 2, (r + 6) * 2 };
     bool held = input && touch.down && importButton.contains(touch.startX, touch.startY) && !touch.moved;
     dl->AddCircleFilled(ImVec2(bx, by), r, col(held ? palette::bright : palette::crimson));
-    icon::plus(dl, bx, by, 22.0f, col(palette::text));
+    icon::plus(dl, bx, by, 19.0f, col(palette::text));
     if (input && tapped(importButton)) platform::showImportPicker(window);
 
     // Sync button, left of the import button (spins while a sync is running)
-    float sx = bx - r * 2 - 14;
-    Area syncButton{ sx - r - 6, by - r - 6, (r + 6) * 2, (r + 6) * 2 };
+    float sx = bx - r * 2 - space;
+    Area syncButton{ sx - r - 5, by - r - 6, (r + 5) * 2, (r + 6) * 2 };
     bool syncHeld = input && touch.down && syncButton.contains(touch.startX, touch.startY) && !touch.moved;
     dl->AddCircleFilled(ImVec2(sx, by), r, col(syncHeld || syncOpen ? palette::overlay : palette::surface));
-    if (sync.busy()) icon::spinner(dl, sx, by, 22.0f, col(palette::crimson));
-    else icon::sync(dl, sx, by, 22.0f, col(palette::crimson));
+    if (sync.busy()) icon::spinner(dl, sx, by, 19.0f, col(palette::crimson));
+    else icon::sync(dl, sx, by, 19.0f, col(palette::crimson));
     if (input && tapped(syncButton)) {
         syncOpen = !syncOpen;
         statsOpen = false;
@@ -624,11 +457,11 @@ void UI::drawHeader(Library& library, Area a, bool input) {
     }
 
     // Stats button, left of the sync button
-    float tx = sx - r * 2 - 14;
-    Area statsButton{ tx - r - 6, by - r - 6, (r + 6) * 2, (r + 6) * 2 };
+    float tx = sx - r * 2 - space;
+    Area statsButton{ tx - r - 5, by - r - 6, (r + 5) * 2, (r + 6) * 2 };
     bool statsHeld = input && touch.down && statsButton.contains(touch.startX, touch.startY) && !touch.moved;
     dl->AddCircleFilled(ImVec2(tx, by), r, col(statsHeld || statsOpen ? palette::overlay : palette::surface));
-    icon::stats(dl, tx, by, 20.0f, col(palette::crimson));
+    icon::stats(dl, tx, by, 18.0f, col(palette::crimson));
     if (input && tapped(statsButton) && stats != nullptr) {
         statsOpen = !statsOpen;
         topSongsOpen = false;
@@ -642,11 +475,11 @@ void UI::drawHeader(Library& library, Area a, bool input) {
     }
 
     // "For you" button, left of the stats button
-    float fx = tx - r * 2 - 14;
-    Area forYouButton{ fx - r - 6, by - r - 6, (r + 6) * 2, (r + 6) * 2 };
+    float fx = tx - r * 2 - space;
+    Area forYouButton{ fx - r - 5, by - r - 6, (r + 5) * 2, (r + 6) * 2 };
     bool forYouHeld = input && touch.down && forYouButton.contains(touch.startX, touch.startY) && !touch.moved;
     dl->AddCircleFilled(ImVec2(fx, by), r, col(forYouHeld || forYouOpen ? palette::overlay : palette::surface));
-    icon::sparkle(dl, fx, by, 20.0f, col(palette::crimson));
+    icon::sparkle(dl, fx, by, 18.0f, col(palette::crimson));
     if (input && tapped(forYouButton)) {
         forYouOpen = !forYouOpen;
         statsOpen = false;
@@ -674,7 +507,7 @@ void UI::drawHeader(Library& library, Area a, bool input) {
         ImGui::SetNextItemWidth(textW);
         ImGui::PushStyleColor(ImGuiCol_TextDisabled, hexColor(palette::muted));
         // Enter on the keyboard searches again while the online results are open.
-        if (ImGui::InputTextWithHint("##search", "Search songs or artists", searchText, sizeof(searchText), ImGuiInputTextFlags_EnterReturnsTrue) &&
+        if (ImGui::InputTextWithHint("##search", "Search songs, artists or lyrics", searchText, sizeof(searchText), ImGuiInputTextFlags_EnterReturnsTrue) &&
             onlineOpen && searchText[0] != '\0') {
             startOnlineSearch(online.snapshot().source);
         }
@@ -687,7 +520,7 @@ void UI::drawHeader(Library& library, Area a, bool input) {
         ImGui::PopFont();
     }
     else {
-        const char* shown = hasText ? searchText : "Search songs or artists";
+        const char* shown = hasText ? searchText : "Search songs, artists or lyrics";
         drawText(dl, fontRegular, 16.0f, textX, field.y + 11, col(hasText ? palette::text : palette::muted),
                  fitText(fontRegular, 16.0f, shown, textW).c_str());
     }
@@ -760,16 +593,34 @@ void UI::drawSongList(Player& player, Library& library, Area a, bool input) {
     // Which songs match the search?
     std::string query = toLower(searchText);
     std::vector<std::size_t> shown;
+    std::vector<std::string> sung;    // the line that matched, for songs found by their lyrics
     shown.reserve(library.size());
-    for (std::size_t i = 0; i < library.size(); i++) {
+    for (std::size_t i : session->view(library)) {
         const Track& t = library.song(i);
-        if (query.empty() || toLower(t.title + " " + t.artist).find(query) != std::string::npos) shown.push_back(i);
+        if (query.empty() || toLower(t.title + " " + t.artist + " " + t.album).find(query) != std::string::npos) shown.push_back(i);
+    }
+    sung.resize(shown.size());
+    if (!query.empty()) {
+        // songs where they sing it come after the ones that are called it
+        auto found = session->lyricsIndex.search(searchText);
+        std::vector<std::size_t> already = shown;
+        std::sort(already.begin(), already.end());
+        for (std::size_t i : session->view(library)) {
+            auto it = found.find(library.song(i).file);
+            if (it == found.end() || std::binary_search(already.begin(), already.end(), i)) continue;
+            shown.push_back(i);
+            sung.push_back(it->second);
+        }
     }
 
-    const float buttonsHeight = 64.0f;
+    const float buttonsHeight = 98.0f;
     const float rowHeight = 64.0f;
     bool hasQuery = !query.empty();
-    float contentHeight = buttonsHeight + rowHeight * shown.size() + 8.0f + (hasQuery ? searchButtonsHeight : 0.0f);
+    bool grid = session->options.grid;
+    const int columns = std::max(3, static_cast<int>(a.w / 150.0f));
+    const float tileHeight = (a.w - 32 - 12 * (columns - 1)) / columns + 50;
+    float songsHeight = grid ? tileHeight * ((shown.size() + columns - 1) / columns) : rowHeight * shown.size();
+    float contentHeight = buttonsHeight + songsHeight + 8.0f + (hasQuery ? searchButtonsHeight : 0.0f);
     float maxScroll = updateScroll(a, contentHeight, input);
 
     dl->PushClipRect(ImVec2(a.x, a.y), ImVec2(a.x + a.w, a.y + a.h), true);
@@ -796,12 +647,30 @@ void UI::drawSongList(Player& player, Library& library, Area a, bool input) {
         }
         if (input && !shown.empty() && tapped(playButton) && a.contains(touch.x, touch.y)) {
             library.setShuffle(false);
-            playback::playIndex(player, library, shown.front());
+            library.playFrom(shown, shown.front(), hasQuery ? searchText : "");
+            player.play(library.currentSong());
         }
         if (input && !shown.empty() && tapped(shuffleButton) && a.contains(touch.x, touch.y)) {
-            library.setCurrent(shown[static_cast<std::size_t>(SDL_rand(static_cast<Sint32>(shown.size())))]);
             library.setShuffle(true);
+            library.playFrom(shown, shown[static_cast<std::size_t>(SDL_rand(static_cast<Sint32>(shown.size())))], hasQuery ? searchText : "");
             player.play(library.currentSong());
+        }
+
+        // --- the order on the left, covers or list on the right
+        static const char* names[] = { "File name", "Title", "Artist", "Album", "Date added", "Most played" };
+        float cy = top + 74;
+        std::string order = names[static_cast<int>(session->options.sort)];
+        icon::chevronDown(dl, a.x + 26, cy, 16.0f, col(session->options.sortReversed ? palette::crimson : palette::subtle));
+        drawText(dl, fontSemiBold, 14.0f, a.x + 40, cy - 8, col(palette::subtle), order.c_str());
+        Area sortButton{ a.x + 8, cy - 18, 170, 36 };
+        Area listButton{ a.x + a.w - 88, cy - 18, 40, 36 };
+        Area gridButton{ a.x + a.w - 48, cy - 18, 40, 36 };
+        icon::list(dl, listButton.x + 20, cy, 18.0f, col(grid ? palette::muted : palette::crimson));
+        icon::grid(dl, gridButton.x + 20, cy, 18.0f, col(grid ? palette::crimson : palette::muted));
+        if (input && a.contains(touch.x, touch.y)) {
+            if (tapped(sortButton)) panels.open(Page::Sort);
+            if (tapped(listButton) && grid) { session->options.grid = false; session->optionsChanged(); }
+            if (tapped(gridButton) && !grid) { session->options.grid = true; session->optionsChanged(); }
         }
     }
 
@@ -816,6 +685,12 @@ void UI::drawSongList(Player& player, Library& library, Area a, bool input) {
 
     // --- song rows (only the ones on screen are drawn)
     float rowsTop = top + buttonsHeight;
+    if (grid) {
+        drawSongGrid(player, library, a, rowsTop, shown, sung, input);
+        if (hasQuery) drawSearchButtons(Area{ a.x, rowsTop + songsHeight + 8, a.w, searchButtonsHeight }, input && a.contains(touch.x, touch.y));
+        dl->PopClipRect();
+        return;
+    }
     int first = std::max(0, static_cast<int>((a.y - rowsTop) / rowHeight));
     int last = std::min(static_cast<int>(shown.size()) - 1, static_cast<int>((a.y + a.h - rowsTop) / rowHeight));
     const float side = 16.0f;
@@ -846,11 +721,16 @@ void UI::drawSongList(Player& player, Library& library, Area a, bool input) {
 
         // title + artist
         float tx = cx + cover + 12;
-        float rightSpace = isCurrent ? 44.0f : 16.0f;
+        float rightSpace = isCurrent ? 72.0f : 48.0f;
+        const std::string& lyric = sung[static_cast<std::size_t>(k)];
         float tw = row.x + row.w - rightSpace - tx;
         drawText(dl, fontSemiBold, 16.0f, tx, row.y + 13, col(isCurrent ? palette::bright : palette::text), fitText(fontSemiBold, 16.0f, track.title, tw).c_str());
-        drawText(dl, fontRegular, 14.0f, tx, row.y + 35, col(palette::subtle), fitText(fontRegular, 14.0f, track.artist, tw).c_str());
-        if (isCurrent) icon::equalizer(dl, row.x + row.w - 28, row.y + rowHeight / 2, 16.0f, col(palette::crimson), playing);
+        if (lyric.empty()) drawText(dl, fontRegular, 14.0f, tx, row.y + 35, col(palette::subtle), fitText(fontRegular, 14.0f, track.artist, tw).c_str());
+        else drawText(dl, fontRegular, 14.0f, tx, row.y + 35, col(palette::pink, 0.8f), fitText(fontRegular, 14.0f, "\"" + lyric + "\"", tw).c_str());
+        Area dots{ row.x + row.w - 46, row.y, 46, rowHeight };
+        bool dotsHeld = input && touch.down && !touch.moved && dots.contains(touch.startX, touch.startY);
+        icon::dots(dl, row.x + row.w - 24, row.y + rowHeight / 2, 20.0f, col(dotsHeld ? palette::text : palette::muted));
+        if (isCurrent) icon::equalizer(dl, row.x + row.w - 56, row.y + rowHeight / 2, 16.0f, col(palette::crimson), playing);
 
         // thin line between rows
         if (k + 1 < static_cast<int>(shown.size())) {
@@ -858,8 +738,8 @@ void UI::drawSongList(Player& player, Library& library, Area a, bool input) {
         }
 
         if (input && tapped(row) && a.contains(touch.x, touch.y)) {
-            if (isCurrent) sheetOpen = true;     // tapping the playing song opens the player
-            else playback::playIndex(player, library, index);
+            if (tapped(dots)) panels.openSong(track.file);
+            else openSong(player, library, index);
         }
     }
     // "Search SoundCloud / YouTube" under the last song
@@ -871,6 +751,54 @@ void UI::drawSongList(Player& player, Library& library, Area a, bool input) {
         float barH = std::max(40.0f, a.h * a.h / contentHeight);
         float barY = a.y + (a.h - barH) * (scroll / maxScroll);
         dl->AddRectFilled(ImVec2(a.x + a.w - 5, barY), ImVec2(a.x + a.w - 2, barY + barH), col(palette::muted, 0.8f), 2.0f);
+    }
+}
+
+void UI::openSong(Player& player, Library& library, std::size_t index) {
+    if (player.loaded() && library.song(index).file == player.file()) {
+        sheetOpen = true;     // tapping the playing song opens the player
+        return;
+    }
+    library.playFrom(session->view(library), index, "");
+    player.play(library.currentSong());
+}
+
+// The songs as covers next to each other.
+void UI::drawSongGrid(Player& player, Library& library, Area a, float top, const std::vector<std::size_t>& shown, const std::vector<std::string>& sung, bool input) {
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const int columns = std::max(3, static_cast<int>(a.w / 150.0f));
+    const float tile = (a.w - 32 - 12 * (columns - 1)) / columns;
+    const float tileHeight = tile + 50;
+    for (std::size_t k = 0; k < shown.size(); k++) {
+        Area area{ a.x + 16 + (k % columns) * (tile + 12), top + (k / columns) * tileHeight, tile, tileHeight };
+        if (area.y + area.h < a.y || area.y > a.y + a.h) continue;
+        const Track& track = library.song(shown[k]);
+        bool isCurrent = player.loaded() && track.file == player.file();
+        bool held = input && touch.down && !touch.moved && area.contains(touch.startX, touch.startY) && a.contains(touch.startX, touch.startY);
+        float shrink = held ? 3.0f : 0.0f;
+        ImVec2 min(area.x + shrink, area.y + shrink), max(area.x + tile - shrink, area.y + tile - shrink);
+        covers.request(track.file);
+        SDL_Texture* tex = covers.get(track.file);
+        if (tex != nullptr) dl->AddImageRounded((ImTextureID)(intptr_t)tex, min, max, ImVec2(0, 0), ImVec2(1, 1), IM_COL32_WHITE, 10.0f);
+        else {
+            dl->AddRectFilled(min, max, col(palette::overlay), 10.0f);
+            icon::note(dl, (min.x + max.x) / 2, (min.y + max.y) / 2, 30.0f, col(palette::muted));
+        }
+        if (isCurrent) {
+            dl->AddRect(ImVec2(min.x - 2, min.y - 2), ImVec2(max.x + 2, max.y + 2), col(palette::crimson), 12.0f, 2.5f);
+            dl->AddRectFilled(ImVec2(min.x + 6, max.y - 30), ImVec2(min.x + 36, max.y - 6), col(0x000000, 0.65f), 12.0f);
+            icon::equalizer(dl, min.x + 21, max.y - 18, 13.0f, col(palette::pink), player.isPlaying());
+        }
+        Area dots{ area.x + tile - 34, area.y + tile, 40, 44 };
+        icon::dots(dl, area.x + tile - 9, area.y + tile + 15, 16.0f, col(palette::muted));
+        drawText(dl, fontSemiBold, 13.0f, area.x, area.y + tile + 7, col(isCurrent ? palette::bright : palette::text), fitText(fontSemiBold, 13.0f, track.title, tile - 22).c_str());
+        bool lyric = !sung[k].empty();
+        drawText(dl, fontRegular, 12.0f, area.x, area.y + tile + 25, col(lyric ? palette::pink : palette::subtle),
+                 fitText(fontRegular, 12.0f, lyric ? "\"" + sung[k] + "\"" : track.artist, tile - 4).c_str());
+        if (input && tapped(area) && a.contains(touch.x, touch.y)) {
+            if (dots.contains(touch.startX, touch.startY)) panels.openSong(track.file);
+            else openSong(player, library, shown[k]);
+        }
     }
 }
 
@@ -1058,7 +986,7 @@ void UI::drawSync(Area a, bool input) {
 
     // --- what it does
     float y = a.y + 100;
-    const char* lines[] = { "Copies songs and lyrics that are missing", "on the phone or on the PC (crimmusic) to", "the other side. Nothing gets replaced.", "Your listening stats get added together too." };
+    const char* lines[] = { "Copies songs and lyrics that are missing", "on the phone or on the PC (crimmusic) to", "the other side. Nothing gets replaced.", "Stats, playlists and sounds go along too." };
     for (const char* line : lines) {
         drawText(dl, fontRegular, 15.0f, a.x + side + 4, y, col(palette::subtle), line);
         y += 21;
@@ -1080,12 +1008,14 @@ void UI::drawSync(Area a, bool input) {
     else icon::sync(dl, gx + 11, by, 22.0f, labelColour);
     drawText(dl, fontSemiBold, 17.0f, gx + 30, by - 10, labelColour, label);
     if (input && !busy && tapped(button)) {
-        // Save first, so the PC gets the newest numbers.
-        if (stats != nullptr) {
+        // Save first, so the PC gets the newest numbers and playlists.
+        std::set<std::string> deleted;
+        for (const auto& [name, when] : session->collection.deletedHere()) deleted.insert(name);
+        if (stats != nullptr && session->collection.save()) {
             stats->save();
-            sync.start(online.server(), stats->folder(), stats->device());
+            sync.start(online.server(), stats->folder(), stats->device(), session->folder(), deleted);
         }
-        else sync.start(online.server(), {}, "");
+        else showToast("Could not save your playlists");
     }
 
     // --- progress / result
@@ -1126,6 +1056,8 @@ void UI::drawSync(Area a, bool input) {
         }
         if (snap.statsShared) centred(fontRegular, 15.0f, palette::subtle, "Stats added together with the PC");
         else if (!snap.statsError.empty()) centred(fontRegular, 15.0f, palette::bright, snap.statsError);
+        if (snap.playlistsShared) centred(fontRegular, 15.0f, palette::subtle, "Playlists and sounds are the same now");
+        else if (!snap.playlistsError.empty()) centred(fontRegular, 15.0f, palette::bright, snap.playlistsError);
     }
 }
 
@@ -1476,19 +1408,20 @@ void UI::drawMiniPlayer(Player& player, Library& library, Area a, bool input) {
 }
 
 void UI::drawToast(Area above) {
-    ImDrawList* dl = ImGui::GetWindowDrawList();
+    ImDrawList* dl = ImGui::GetForegroundDrawList();
     float alpha = std::clamp(toastTime / 0.4f, 0.0f, 1.0f);
-    float w = textWidth(fontSemiBold, 15.0f, toast.c_str()) + 40;
+    std::string shown = fitText(fontSemiBold, 15.0f, toast, above.w - 64);
+    float w = textWidth(fontSemiBold, 15.0f, shown.c_str()) + 40;
     float x = above.x + (above.w - w) / 2;
     dl->AddRectFilled(ImVec2(x, above.y), ImVec2(x + w, above.y + above.h), col(palette::crimson, 0.95f * alpha), above.h / 2);
-    drawText(dl, fontSemiBold, 15.0f, x + 20, above.y + (above.h - 15) / 2 - 1, col(palette::text, alpha), toast.c_str());
+    drawText(dl, fontSemiBold, 15.0f, x + 20, above.y + (above.h - 15) / 2 - 1, col(palette::text, alpha), shown.c_str());
 }
 
 // ------------------------------------------------------------------ now playing screen
 void UI::drawNowPlaying(Player& player, Library& library, Area screen) {
     ImDrawList* dl = ImGui::GetWindowDrawList();
     platform::Insets insets = platform::safeArea(window);
-    bool input = sheetOpen && sheetSlide == 1.0f;
+    bool input = sheetOpen && sheetSlide == 1.0f && !panels.visible() && !panels.celebrations.covering();
 
     dl->AddRectFilled(ImVec2(screen.x, screen.y), ImVec2(screen.x + screen.w, screen.y + screen.h + sheetDrag + 50), col(palette::base));
     if (library.empty()) return;
@@ -1514,18 +1447,22 @@ void UI::drawNowPlaying(Player& player, Library& library, Area screen) {
         drawText(dl, fontSemiBold, 12.0f, lx, barCy - 7, col(palette::subtle), s);
         lx += textWidth(fontSemiBold, 12.0f, s) + spacing;
     }
+    // everything else (playlists, awards...) is behind the button on the right
+    Area menuButton{ screen.x + screen.w - 70, y, 70, 48 };
+    icon::menu(dl, x + w - 8, barCy, 22.0f, col(palette::text));
+    if (input && tapped(menuButton)) panels.open(Page::Menu);
     y += 48 + 8;
 
     // --- sizes: the cover takes what's left after the fixed parts
-    const float titleH = 66, progressH = 56, controlsH = 92, minLyrics = 120;
-    float cover = std::clamp(bottom - y - titleH - progressH - controlsH - minLyrics - 24, 140.0f, w);
+    const float titleH = 66, progressH = 58, controlsH = 88, toolsH = 40, minLyrics = 112;
+    float cover = std::clamp(bottom - y - titleH - progressH - controlsH - toolsH - minLyrics - 24, 140.0f, w);
     float coverX = x + (w - cover) / 2;
     Area coverArea{ coverX, y, cover, cover };
     // Order from top to bottom: cover, lyrics, title, time bar, buttons.
     // The lyrics get whatever height is left over.
     const float lyricsGap = 14, titleGap = 10;
     float lyricsTop = y + cover + lyricsGap;
-    float lyricsH = bottom - 8 - lyricsTop - titleGap - titleH - progressH - controlsH;
+    float lyricsH = bottom - 8 - lyricsTop - titleGap - titleH - progressH - controlsH - toolsH;
     float titleTop = lyricsTop + lyricsH + titleGap;
     float progressTop = titleTop + titleH;
 
@@ -1574,6 +1511,13 @@ void UI::drawNowPlaying(Player& player, Library& library, Area screen) {
     }
 
     float fade = 1.0f - 0.6f * std::min(1.0f, std::fabs(coverOffset) / cover);
+    Visualizer mode = session->options.visualizer;
+    if (mode == Visualizer::Ring) soundView.ring(dl, paint::Rect{ coverX + coverOffset, y, cover, cover }, player, fade);
+    else if (mode != Visualizer::Off) {
+        // behind the text and the buttons
+        float from = y + cover * 0.8f;
+        soundView.draw(dl, paint::Rect{ screen.x, from, screen.w, screen.y + screen.h - from }, player, mode, 0.30f);
+    }
     drawNpCover(Area{ coverX + coverOffset, y, cover, cover }, track, fade);
 
     // after a tap: briefly show what happened (playing or paused)
@@ -1588,16 +1532,26 @@ void UI::drawNowPlaying(Player& player, Library& library, Area screen) {
     }
 
     // --- lyrics, right under the cover
-    drawNpLyrics(player, track, Area{ screen.x, lyricsTop, screen.w, lyricsH });
+    drawNpLyrics(player, track, Area{ screen.x, lyricsTop, screen.w, lyricsH }, input);
 
     // --- title + artist
-    drawText(dl, fontBold, 24.0f, x, titleTop, col(palette::text), fitText(fontBold, 24.0f, track.title, w).c_str());
-    drawText(dl, fontRegular, 17.0f, x, titleTop + 32, col(palette::subtle), fitText(fontRegular, 17.0f, track.artist, w).c_str());
+    drawText(dl, fontBold, 24.0f, x, titleTop, col(palette::text), fitText(fontBold, 24.0f, track.title, w - 84).c_str());
+    drawText(dl, fontRegular, 17.0f, x, titleTop + 32, col(palette::subtle), fitText(fontRegular, 17.0f, track.artist, w - 84).c_str());
+    // like, and everything else you can do with this song
+    std::string name = track.file.filename().string();
+    bool liked = session->collection.liked(name);
+    Area heartButton{ x + w - 80, titleTop + 4, 42, 48 };
+    Area dotsButton{ x + w - 36, titleTop + 4, 48, 48 };
+    icon::heart(dl, heartButton.x + 21, titleTop + 28, 25.0f, col(liked ? palette::crimson : palette::subtle), liked);
+    icon::dots(dl, x + w - 11, titleTop + 28, 24.0f, col(palette::subtle));
+    if (input && tapped(heartButton)) session->collection.setLiked(name, !liked);
+    if (input && tapped(dotsButton)) panels.openSong(track.file);
 
     Area progress{ x, progressTop, w, progressH };
     drawNpProgress(player, progress, input);
 
     drawNpControls(player, library, Area{ x, progressTop + progressH, w, controlsH }, input);
+    drawNpTools(library, Area{ x, progressTop + progressH + controlsH, w, toolsH }, input);
 
     // --- closing: tap the chevron, or pull the screen down
     if (!input) return;
@@ -1615,6 +1569,27 @@ void UI::drawNowPlaying(Player& player, Library& library, Area screen) {
         }
     }
     if (!touch.down && gesture == SheetGesture::Ignored) gesture = SheetGesture::None;
+}
+
+// The row under the play button.
+void UI::drawNpTools(Library& library, Area a, bool input) {
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    struct Tool { void (*icon)(ImDrawList*, float, float, float, ImU32); Page page; bool on; };
+    const Tool tools[] = {
+        { icon::sliders, Page::Sound, !session->sound(library).isFlat() },
+        { icon::blend, Page::Transitions, session->options.transition != Transition::Off },
+        { icon::moon, Page::Sleep, session->sleeping() },
+        { icon::eye, Page::Looks, session->options.visualizer != Visualizer::Off },
+        { icon::queue, Page::Queue, false },
+    };
+    float step = (a.w - 24) / 4;
+    for (int i = 0; i < 5; i++) {
+        float cx = a.x + 12 + step * i;
+        Area button{ cx - step / 2, a.y - 4, step, a.h + 4 };
+        bool held = input && touch.down && !touch.moved && button.contains(touch.startX, touch.startY);
+        tools[i].icon(dl, cx, a.y + a.h / 2 - 4, 21.0f, col(held ? palette::text : tools[i].on ? palette::crimson : palette::subtle));
+        if (input && tapped(button)) panels.open(tools[i].page);
+    }
 }
 
 void UI::drawNpCover(Area a, const Track& track, float alpha) {
@@ -1655,18 +1630,26 @@ void UI::drawNpProgress(Player& player, Area a, bool input) {
     }
 
     float knobX = a.x + fraction * a.w;
+    if (session->options.waveform) {
+        const SongShape* shape = Recommender::isPreview(player.file()) ? nullptr : session->analysis.get(player.file());
+        float h = seeking ? 36.0f : 30.0f;
+        paint::waveform(dl, paint::Rect{ a.x, lineY - h / 2, a.w, h }, shape, fraction);
+        if (seeking) dl->AddRectFilled(ImVec2(knobX - 1.5f, lineY - h / 2 - 2), ImVec2(knobX + 1.5f, lineY + h / 2 + 2), col(palette::text), 1.5f);
+    }
+    else {
     float thickness = seeking ? 6.0f : 4.0f;
     dl->AddRectFilled(ImVec2(a.x, lineY - thickness / 2), ImVec2(a.x + a.w, lineY + thickness / 2), col(palette::text, 0.18f), thickness / 2);
     dl->AddRectFilled(ImVec2(a.x, lineY - thickness / 2), ImVec2(knobX, lineY + thickness / 2), col(palette::crimson), thickness / 2);
     dl->AddCircleFilled(ImVec2(knobX, lineY), seeking ? 10.0f : 7.0f, col(palette::text));
+    }
 
     char buffer[16];
     formatTime(fraction * length, buffer, sizeof(buffer));
-    drawText(dl, fontRegular, 13.0f, a.x, a.y + 24, col(palette::subtle), buffer);
+    drawText(dl, fontRegular, 13.0f, a.x, a.y + 30, col(palette::subtle), buffer);
     char remaining[17];
     formatTime(length - fraction * length, buffer, sizeof(buffer));
     std::snprintf(remaining, sizeof(remaining), "-%s", buffer);
-    drawText(dl, fontRegular, 13.0f, a.x + a.w - textWidth(fontRegular, 13.0f, remaining), a.y + 24, col(palette::subtle), remaining);
+    drawText(dl, fontRegular, 13.0f, a.x + a.w - textWidth(fontRegular, 13.0f, remaining), a.y + 30, col(palette::subtle), remaining);
 }
 
 void UI::drawNpControls(Player& player, Library& library, Area a, bool input) {
@@ -1724,7 +1707,7 @@ void UI::drawNpControls(Player& player, Library& library, Area a, bool input) {
     }
 }
 
-void UI::drawNpLyrics(Player& player, const Track& track, Area a) {
+void UI::drawNpLyrics(Player& player, const Track& track, Area a, bool input) {
     if (a.h < 40.0f) return;
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const std::vector<LyricLine>& lines = lyrics.linesFor(track.file, track.artist, track.title);
@@ -1768,6 +1751,14 @@ void UI::drawNpLyrics(Player& player, const Track& track, Area a) {
     ImVec4 grey = hexColor(palette::subtle);
     float dim = transcribed ? 0.7f : 1.0f;
     float maxWidth = a.w - 40;
+
+    // Tap a line to jump to it.
+    if (input && current && tapped(a)) {
+        int line = static_cast<int>(std::lround(lyricScroll + (touch.startY - centreY) / spacing));
+        if (line >= 0 && line < static_cast<int>(lines.size()) && !lines[static_cast<std::size_t>(line)].text.empty()) {
+            player.seek(lines[static_cast<std::size_t>(line)].time + 0.02f);
+        }
+    }
 
     dl->PushClipRect(ImVec2(a.x, a.y + 4), ImVec2(a.x + a.w, a.y + a.h - 3), true);
     int first = static_cast<int>(std::floor(lyricScroll)) - 3;

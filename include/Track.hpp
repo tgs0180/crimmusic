@@ -7,4 +7,6 @@ struct Track {
     std::string title;
     std::string artist;
     std::string url;
+    std::string album;
+    long long added = 0; // when the file was made (unix time)
 };

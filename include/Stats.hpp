@@ -29,6 +29,12 @@ struct SongStats {
     long long lastPlayed = 0;
 };
 
+// One song in one year, for the yearly "Wrapped".
+struct YearSong {
+    double seconds = 0;
+    int plays = 0;
+};
+
 // Everything one device has counted.
 struct StatsData {
     std::string device;          // unique id, like "iphone-4f2a91"
@@ -47,6 +53,7 @@ struct StatsData {
     std::array<double, 24> hours{};         // seconds per hour of the day
     std::array<double, 7> weekdays{};       // seconds per weekday, Monday first
     std::map<std::string, double> days;     // "2026-12-06" -> seconds
+    std::map<std::string, std::map<std::string, YearSong>> years; // "2026" -> songs by file name
 };
 
 bool loadStats(const std::filesystem::path& file, StatsData& data);
@@ -62,6 +69,7 @@ struct StatsSummary {
         int plays = 0;
         int fullPlays = 0;
         int skips = 0;
+        long long lastPlayed = 0;
     };
 
     double seconds = 0;
@@ -82,6 +90,9 @@ struct StatsSummary {
     std::array<double, 24> hours{};
     std::array<double, 7> weekdays{};
     long long since = 0;
+    std::map<std::string, double> days; // "2026-12-06" -> seconds
+    int streak = 0;                  // days in a row right now (today may still be empty)
+    double todaySeconds = 0;
     std::vector<std::string> devices; // names of the devices that were added up
 
     std::vector<Entry> allSongs;      // every song you listened to, most played first
@@ -90,6 +101,23 @@ struct StatsSummary {
     std::vector<Entry> mostFinished;  // most often played to the end
     std::vector<Entry> mostSkipped;
 };
+
+// One year, for the "Wrapped" cards.
+struct YearSummary {
+    int year = 0;
+    double seconds = 0;
+    int plays = 0, songs = 0, artists = 0, days = 0, longestStreak = 0;
+    std::string topDay;
+    double topDaySeconds = 0;
+    int topMonth = -1;               // 0 = January
+    double topMonthSeconds = 0;
+    std::vector<StatsSummary::Entry> topSongs;   // up to 5, most played first
+    std::vector<StatsSummary::Entry> topArtists; // up to 5, longest listened first
+};
+
+// "2026-12-06" for today, or that many days ago. And days since 1970 for such a day.
+std::string statsDay(int daysAgo);
+long long statsDayNumber(const std::string& day);
 
 class Stats {
     public:
@@ -114,12 +142,20 @@ class Stats {
 
         // Adds this device's stats and every synced copy together.
         StatsSummary summary();
+        YearSummary year(int year);
+        std::vector<int> years(); // the years there is something to show for, newest first
+
+        // For backups: this device's numbers, and putting a backup back. Never
+        // replaces newer numbers with older ones.
+        const StatsData& own() const { return data; }
+        void restore(const StatsData& backup);
 
         const std::string& device() const { return data.device; }
         const std::filesystem::path& folder() const { return statsFolder; }
         std::filesystem::path ownFile() const { return statsFolder / "mine.json"; }
 
     private:
+        std::vector<StatsData> everyDevice() const;
         void finishPlay(bool reachedEnd);
         void closeSession();
 

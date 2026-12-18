@@ -20,6 +20,12 @@ And to add up listening stats (see include/Stats.hpp):
     POST /stats?device=<id>       -> saves the phone's own stats (replaces
                                      its older copy, never anyone else's)
 
+And for playlists, likes and sound presets (see include/Collection.hpp):
+
+    GET  /collection              -> the PC's own collection.json
+    POST /collection?device=<id>  -> saves the phone's copy in the sync folder;
+                                     desktop crimmusic merges it into its own
+
 Run it with:  python3 server/crimserver.py        (default port 8765)
 Only uses the Python standard library, plus the yt-dlp and ffmpeg programs.
 Anyone on your home network can use it while it runs.
@@ -40,6 +46,8 @@ MAX_STATS = 20 * 1024 * 1024    # stats files are small; this is plenty
 # Desktop crimmusic keeps its own stats in mine.json here; the phones' copies
 # are saved next to it as <device>.json.
 STATS_FOLDER = Path.home() / ".local" / "share" / "crimmusic" / "stats"
+COLLECTION = STATS_FOLDER.parent / "collection.json"
+SYNC_FOLDER = STATS_FOLDER.parent / "sync"
 DEVICE_ID = re.compile(r"[a-z0-9-]{1,48}")
 
 
@@ -110,6 +118,23 @@ def save_stats(device, body):
     return None
 
 
+def save_collection(device, body):
+    """Saves a phone's playlists. Returns an error message, or None if it worked."""
+    if not DEVICE_ID.fullmatch(device) or device == "pc":
+        return "bad device"
+    try:
+        data = json.loads(body)
+    except ValueError:
+        return "not json"
+    if not isinstance(data, dict) or not isinstance(data.get("playlists"), list):
+        return "not a collection"
+    SYNC_FOLDER.mkdir(parents=True, exist_ok=True)
+    partial = SYNC_FOLDER / f".{device}.json.part"
+    partial.write_bytes(body)
+    partial.replace(SYNC_FOLDER / f"{device}.json")
+    return None
+
+
 def search(query, source):
     prefix = "ytsearch10:" if source == "youtube" else "scsearch10:"
     result = subprocess.run(
@@ -172,6 +197,9 @@ class Handler(BaseHTTPRequestHandler):
                 self.send(200, download(url), "audio/mpeg")
             elif address.path == "/stats":
                 self.send(200, json.dumps(all_stats()).encode(), "application/json")
+            elif address.path == "/collection":
+                body = COLLECTION.read_bytes() if COLLECTION.is_file() else b"{}"
+                self.send(200, body, "application/json")
             elif address.path == "/library":
                 self.send(200, json.dumps(library()).encode(), "application/json")
             elif address.path == "/file":
@@ -189,15 +217,16 @@ class Handler(BaseHTTPRequestHandler):
         address = urlparse(self.path)
         params = {key: values[0] for key, values in parse_qs(address.query).items()}
         try:
-            if address.path == "/stats":
+            if address.path in ("/stats", "/collection"):
                 length = int(self.headers.get("Content-Length") or -1)
                 if length < 0 or length > MAX_STATS:
                     return self.send_error_text(400, "bad size")
                 data = self.rfile.read(length)
-                problem = save_stats(params.get("device", ""), data)
+                save = save_stats if address.path == "/stats" else save_collection
+                problem = save(params.get("device", ""), data)
                 if problem:
                     return self.send_error_text(400, problem)
-                print("stats from:", params.get("device"))
+                print(address.path[1:], "from:", params.get("device"))
                 return self.send(200, b"ok", "text/plain")
             if address.path != "/upload":
                 return self.send_error_text(404, "not found")

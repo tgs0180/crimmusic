@@ -15,6 +15,10 @@ The iPhone version of [crimmusic](https://github.com/tgs0180/crimmusic): a music
 
 Left out compared to desktop: Discord status, and making/editing lyrics.
 
+New in 2.0: equalizer, bass boost and effects, crossfade, playlists, queue, sleep timer,
+awards, Wrapped, ListenBrainz and backup. Most of that code is shared with desktop
+crimmusic: those files are exactly the same in both projects (it says so at the top).
+
 ## How the code is organised
 | File | What it does |
 |---|---|

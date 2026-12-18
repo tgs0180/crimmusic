@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.24)
 
 # On the Mac (GitHub Actions) this is configured with -DCMAKE_SYSTEM_NAME=iOS.
 # On Linux it builds a desktop test version in a phone-sized window.
-project(crimmusic VERSION 1.9 LANGUAGES C CXX)
+project(crimmusic VERSION 2.0 LANGUAGES C CXX)
 if(IOS)
     enable_language(OBJC OBJCXX)
 endif()
@@ -72,25 +72,40 @@ set(APP_SOURCES
     src/Sync.cpp
     src/Stats.cpp
     src/Recommend.cpp
+    src/Analysis.cpp
+    src/Awards.cpp
+    src/Cards.cpp
+    src/Collection.cpp
+    src/Deck.cpp
+    src/LyricsIndex.cpp
+    src/Paint.cpp
+    src/Panels.cpp
+    src/Scrobbler.cpp
+    src/Session.cpp
+    src/Sound.cpp
+    src/Tags.cpp
     src/miniaudio.cpp
     src/stb_impl.cpp)
 
 if(IOS)
     list(APPEND APP_SOURCES
         src/platform/ios/Platform.mm
+        src/platform/ios/Host.mm
         src/platform/ios/NowPlaying.mm)
     # miniaudio talks to AVAudioSession on iOS, so it must be compiled as Objective-C++.
     set_source_files_properties(src/miniaudio.cpp PROPERTIES LANGUAGE OBJCXX)
 else()
     list(APPEND APP_SOURCES
         src/platform/desktop/Platform.cpp
+        src/platform/desktop/Host.cpp
         src/platform/desktop/NowPlaying.cpp)
 endif()
 
 add_executable(crimmusic MACOSX_BUNDLE ${APP_SOURCES})
 target_include_directories(crimmusic PRIVATE include external external/stb "${CMAKE_BINARY_DIR}/taglib-headers")
 target_link_libraries(crimmusic PRIVATE imgui tag SDL3::SDL3-static)
-set_source_files_properties(src/stb_impl.cpp PROPERTIES COMPILE_OPTIONS "-O2")
+# (the sound code has to be fast, also in a build without optimization)
+set_source_files_properties(src/stb_impl.cpp src/Sound.cpp src/Deck.cpp src/Player.cpp src/Analysis.cpp PROPERTIES COMPILE_OPTIONS "-O2")
 
 if(IOS)
     set_target_properties(crimmusic PROPERTIES
@@ -107,7 +122,7 @@ if(IOS)
     target_link_libraries(crimmusic PRIVATE
         "-framework Foundation" "-framework UIKit" "-framework AVFoundation"
         "-framework AudioToolbox" "-framework CoreAudio" "-framework MediaPlayer"
-        "-framework UniformTypeIdentifiers")
+        "-framework UniformTypeIdentifiers" "-framework PhotosUI")
     set(ASSET_DEST "$<TARGET_BUNDLE_DIR:crimmusic>/assets")
 else()
     target_link_libraries(crimmusic PRIVATE pthread dl m)

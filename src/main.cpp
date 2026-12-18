@@ -7,8 +7,8 @@
 #include "Platform.hpp"
 #include "Playback.hpp"
 #include "Player.hpp"
+#include "Session.hpp"
 #include "Stats.hpp"
-#include "Recommend.hpp"
 #include "UI.hpp"
 
 int main(int argc, char* argv[]) {
@@ -27,36 +27,33 @@ int main(int argc, char* argv[]) {
 
     NowPlaying nowPlaying;
 
-    // Listening stats, kept in the app's private folder (not in Documents,
-    // so they don't show up in the Files app).
+    // Everything the app remembers is kept in its private folder (not in
+    // Documents, so it doesn't show up in the Files app).
+    char* pref = SDL_GetPrefPath("tgs0180", "crimmusic");
+    const std::filesystem::path data = pref ? std::filesystem::path(pref) : std::filesystem::path(".");
+    SDL_free(pref);
+
     Stats stats;
-    {
-        char* pref = SDL_GetPrefPath("tgs0180", "crimmusic");
-        std::filesystem::path folder = pref ? std::filesystem::path(pref) / "stats" : std::filesystem::path("stats");
-        SDL_free(pref);
 #ifdef SDL_PLATFORM_IOS
-        stats.open(folder, "iPhone", "iphone");
+    stats.open(data / "stats", "iPhone", "iphone");
 #else
-        stats.open(folder, "Phone app (PC test)", "phonetest");
+    stats.open(data / "stats", "Phone app (PC test)", "phonetest");
 #endif
-    }
+
+    // Playlists, sound, transitions, sleep timer... (see Session.hpp)
+    Session session;
+    AppOptions defaults;
+    defaults.grid = false;   // a phone starts with the list
+    session.open(data, defaults);
+    session.resume(player, library, false);  // the song from last time, paused
     ui.setStats(stats);
     bool wasInBackground = false;
 
     while (ui.processEvents()) {
         nowPlaying.poll(player, library);
 
-        // Count listening time for the song that's loaded.
-        const Track* track = nullptr;
-        if (!library.empty() && player.loaded() && library.currentSong() == player.file()) track = &library.song(library.currentIndex());
-        // (previews from "For you" aren't counted)
-        if (Recommender::isPreview(player.file())) stats.update(false, {}, 0.0f, nullptr);
-        else stats.update(player.isPlaying(), player.file(), player.length(), track);
-
-        if (player.isFinished()) {
-            stats.songEnded();
-            playback::songFinished(player, library);
-        }
+        // Goes to the next song, blends them, counts your listening time, saves...
+        session.tick(player, library, stats);
 
         int imported = platform::takeImportedCount();
         if (imported > 0 || ui.takeRescanRequest()) {
@@ -64,8 +61,11 @@ int main(int argc, char* argv[]) {
             if (imported > 0) ui.showToast(imported == 1 ? "Added 1 song" : "Added " + std::to_string(imported) + " songs");
         }
 
-        // iOS may close the app any time while it's in the background, so save the stats now.
-        if (ui.inBackground() && !wasInBackground) stats.save();
+        // iOS may close the app any time while it's in the background, so save everything now.
+        if (ui.inBackground() && !wasInBackground) {
+            stats.save();
+            session.save(player, library);
+        }
         wasInBackground = ui.inBackground();
 
         if (ui.inBackground()) {
@@ -73,7 +73,9 @@ int main(int argc, char* argv[]) {
             SDL_Delay(100);
             continue;
         }
-        ui.draw(player, library);
+        ui.draw(player, library, session);
     }
+    stats.save();
+    session.save(player, library);
     return 0;
 }

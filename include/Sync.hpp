@@ -11,11 +11,17 @@
 //  - listening stats (see Stats.hpp) are swapped: this phone's own stats go to
 //    the PC, and the PC's (and other devices') stats come back
 //
+//  - playlists, likes and sound presets (see Collection.hpp) are swapped too.
+//    The PC's copy lands in sync/pc.json, and Session merges it
+//
+// A song you deleted on one side isn't copied back to it.
+//
 // Songs are matched by file name. Nothing that already exists on either side
 // is ever replaced. Like Online, the work happens on a background thread and
 // the UI reads a snapshot.
 #include <filesystem>
 #include <mutex>
+#include <set>
 #include <string>
 #include <thread>
 #include <vector>
@@ -34,6 +40,8 @@ struct SyncSnapshot {
     int failed = 0;
     bool statsShared = false; // stats were swapped with the PC
     std::string statsError;   // why they weren't (the files still get synced)
+    bool playlistsShared = false;
+    std::string playlistsError;
     std::string error;       // when state is Error
 };
 
@@ -47,7 +55,10 @@ class Sync {
         // server is like "http://192.168.1.20:8765" (from Online::server()).
         // statsFolder and device come from Stats (folder() and device()); save
         // the stats before starting, so the newest numbers are sent.
-        void start(const std::string& server, const std::filesystem::path& statsFolder, const std::string& device);
+        // collectionFolder: where Session keeps collection.json (saved already).
+        // deleted: file names of songs that were deleted on this phone.
+        void start(const std::string& server, const std::filesystem::path& statsFolder, const std::string& device,
+                   const std::filesystem::path& collectionFolder, const std::set<std::string>& deleted);
         bool busy();
         SyncSnapshot snapshot();
 
@@ -56,7 +67,9 @@ class Sync {
         std::vector<std::filesystem::path> takeNewLyrics();
 
     private:
-        void worker(std::string server, std::filesystem::path statsFolder, std::string device);
+        void worker(std::string server, std::filesystem::path statsFolder, std::string device,
+                    std::filesystem::path collectionFolder, std::set<std::string> deleted);
+        std::set<std::string> syncCollection(const std::string& server, const std::filesystem::path& folder, const std::string& device);
         void syncStats(const std::string& server, const std::filesystem::path& statsFolder, const std::string& device);
         void fail(const std::string& error);
 

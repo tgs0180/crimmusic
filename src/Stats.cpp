@@ -1,6 +1,8 @@
 #include "Stats.hpp"
 #include <algorithm>
+#include <cctype>
 #include <cstdio>
+#include <cstdlib>
 #include <ctime>
 #include <exception>
 #include <fstream>
@@ -57,6 +59,17 @@ namespace {
     }
 }
 
+std::string statsDay(int daysAgo) {
+    std::tm tm = localTime(now());
+    tm.tm_hour = 12; // (noon, so a change to summer time can't skip a day)
+    tm.tm_mday -= daysAgo;
+    tm.tm_isdst = -1;
+    std::mktime(&tm);
+    return dayName(tm);
+}
+
+long long statsDayNumber(const std::string& day) { return dayNumber(day); }
+
 // ------------------------------------------------------------------ the file
 bool saveStats(const std::filesystem::path& file, const StatsData& data) {
     json songs = json::object();
@@ -66,6 +79,10 @@ bool saveStats(const std::filesystem::path& file, const StatsData& data) {
             {"plays", s.plays}, {"fullPlays", s.fullPlays}, {"skips", s.skips},
             {"firstPlayed", s.firstPlayed}, {"lastPlayed", s.lastPlayed},
         };
+    }
+    json years = json::object();
+    for (const auto& [year, list] : data.years) {
+        for (const auto& [name, s] : list) years[year][name] = { {"seconds", s.seconds}, {"plays", s.plays} };
     }
     json out = {
         {"version", 1},
@@ -82,6 +99,7 @@ bool saveStats(const std::filesystem::path& file, const StatsData& data) {
         {"weekdays", data.weekdays},
         {"days", data.days},
         {"songs", songs},
+        {"years", years},
     };
 
     // Write a temporary file and rename it, so a crash never leaves half a file.
@@ -128,6 +146,17 @@ bool loadStats(const std::filesystem::path& file, StatsData& data) {
                 song.lastPlayed = s.value("lastPlayed", 0LL);
                 loaded.songs[name] = song;
             }
+        }
+        if (in.contains("years") && in["years"].is_object()) {
+            for (const auto& [year, list] : in["years"].items()) {
+                for (const auto& [name, s] : list.items()) loaded.years[year][name] = YearSong{ s.value("seconds", 0.0), s.value("plays", 0) };
+            }
+        }
+        else if (!loaded.songs.empty() && loaded.since > 0) {
+            // A file from before years were counted. Those versions only existed
+            // for a few weeks, so everything in it is from the year it started.
+            auto& year = loaded.years[std::to_string(localTime(loaded.since).tm_year + 1900)];
+            for (const auto& [name, s] : loaded.songs) year[name] = YearSong{ s.seconds, s.plays };
         }
         if (loaded.device.empty()) return false;
         data = std::move(loaded);
@@ -182,7 +211,10 @@ void Stats::finishPlay(bool reachedEnd) {
     bool mostOfIt = playLength > 0 && playListened >= playLength * fullPart;
     if (reachedEnd && mostOfIt) {
         song.fullPlays++;
-        if (!playCounted) song.plays++;
+        if (!playCounted) {
+            song.plays++;
+            data.years[dayName(localTime(now())).substr(0, 4)][found->first].plays++;
+        }
     }
     else if (!reachedEnd && !mostOfIt) {
         song.skips++;
@@ -230,7 +262,10 @@ void Stats::update(bool playing, const std::filesystem::path& song, float length
         std::tm tm = localTime(wall);
         data.hours[tm.tm_hour] += dt;
         data.weekdays[(tm.tm_wday + 6) % 7] += dt; // tm_wday starts on Sunday
-        data.days[dayName(tm)] += dt;
+        std::string today = dayName(tm);
+        data.days[today] += dt;
+        YearSong& thisYear = data.years[today.substr(0, 4)][song.filename().string()];
+        thisYear.seconds += dt;
 
         SongStats& stats = data.songs[song.filename().string()];
         if (!playTitle.empty()) stats.title = playTitle;
@@ -244,6 +279,7 @@ void Stats::update(bool playing, const std::filesystem::path& song, float length
         double needed = playLength > 0 ? std::min(30.0, playLength * 0.5) : 30.0;
         if (!playCounted && playListened >= needed) {
             stats.plays++;
+            thisYear.plays++;
             playCounted = true;
         }
         dirty = true;
@@ -261,11 +297,8 @@ void Stats::save() {
 }
 
 // ------------------------------------------------------------------ adding up
-StatsSummary Stats::summary() {
-    StatsSummary sum;
-    if (!ready) return sum;
-
-    // This device (straight from memory, so it's up to date) + every synced copy.
+// This device (straight from memory, so it's up to date) + every synced copy.
+std::vector<StatsData> Stats::everyDevice() const {
     std::vector<StatsData> all{ data };
     std::error_code error;
     for (const auto& entry : std::filesystem::directory_iterator(statsFolder, error)) {
@@ -274,6 +307,13 @@ StatsSummary Stats::summary() {
         StatsData other;
         if (loadStats(entry.path(), other) && other.device != data.device) all.push_back(std::move(other));
     }
+    return all;
+}
+
+StatsSummary Stats::summary() {
+    StatsSummary sum;
+    if (!ready) return sum;
+    std::vector<StatsData> all = everyDevice();
 
     std::map<std::string, SongStats> songs;
     std::map<std::string, double> days;
@@ -316,7 +356,7 @@ StatsSummary Stats::summary() {
         sum.plays += s.plays;
         sum.fullPlays += s.fullPlays;
         sum.skips += s.skips;
-        songList.push_back(StatsSummary::Entry{ s.title, s.artist, name, s.seconds, s.plays, s.fullPlays, s.skips });
+        songList.push_back(StatsSummary::Entry{ s.title, s.artist, name, s.seconds, s.plays, s.fullPlays, s.skips, s.lastPlayed });
         std::string artist = s.artist.empty() ? "Unknown artist" : s.artist;
         StatsSummary::Entry& a = artists[artist];
         a.name = artist;
@@ -376,9 +416,106 @@ StatsSummary Stats::summary() {
         sum.longestStreak = std::max(sum.longestStreak, run);
         previous = n;
     }
+    sum.days = days;
+    std::string today = statsDay(0);
+    auto todayFound = days.find(today);
+    if (todayFound != days.end()) sum.todaySeconds = todayFound->second;
+    long long day = dayNumber(today);
+    if (dayNumbers.count(day) == 0) day--; // you can still listen today
+    while (dayNumbers.count(day) != 0) { sum.streak++; day--; }
     double best = 0;
     for (int i = 0; i < 24; i++) if (sum.hours[i] > best) { best = sum.hours[i]; sum.topHour = i; }
     best = 0;
     for (int i = 0; i < 7; i++) if (sum.weekdays[i] > best) { best = sum.weekdays[i]; sum.topWeekday = i; }
     return sum;
+}
+
+std::vector<int> Stats::years() {
+    std::set<int> found;
+    for (const StatsData& d : everyDevice()) {
+        for (const auto& [year, songs] : d.years) if (!songs.empty()) found.insert(std::atoi(year.c_str()));
+    }
+    return std::vector<int>(found.rbegin(), found.rend());
+}
+
+YearSummary Stats::year(int wanted) {
+    YearSummary sum;
+    sum.year = wanted;
+    const std::string key = std::to_string(wanted);
+    std::map<std::string, StatsSummary::Entry> songs, artists;
+    std::map<std::string, double> days;
+    for (const StatsData& d : everyDevice()) {
+        for (const auto& [day, seconds] : d.days) if (day.compare(0, 4, key) == 0) days[day] += seconds;
+        auto year = d.years.find(key);
+        if (year == d.years.end()) continue;
+        for (const auto& [name, s] : year->second) {
+            StatsSummary::Entry& e = songs[name];
+            auto about = d.songs.find(name);
+            if (about != d.songs.end()) {
+                if (e.name.empty()) e.name = about->second.title;
+                if (e.detail.empty()) e.detail = about->second.artist;
+            }
+            e.file = name;
+            e.seconds += s.seconds;
+            e.plays += s.plays;
+        }
+    }
+    std::vector<StatsSummary::Entry> songList, artistList;
+    for (auto& [name, e] : songs) {
+        if (e.seconds < 1.0) continue;
+        if (e.name.empty()) e.name = std::filesystem::path(name).stem().string();
+        sum.plays += e.plays;
+        std::string artist = e.detail.empty() ? "Unknown artist" : e.detail;
+        artists[artist].name = artist;
+        artists[artist].seconds += e.seconds;
+        artists[artist].plays += e.plays;
+        songList.push_back(e);
+    }
+    for (auto& [name, e] : artists) artistList.push_back(e);
+    sum.songs = static_cast<int>(songList.size());
+    sum.artists = static_cast<int>(artistList.size());
+    std::sort(songList.begin(), songList.end(), [](const auto& a, const auto& b) { return a.plays != b.plays ? a.plays > b.plays : a.seconds > b.seconds; });
+    std::sort(artistList.begin(), artistList.end(), [](const auto& a, const auto& b) { return a.seconds > b.seconds; });
+    if (songList.size() > 5) songList.resize(5);
+    if (artistList.size() > 5) artistList.resize(5);
+    sum.topSongs = std::move(songList);
+    sum.topArtists = std::move(artistList);
+
+    std::array<double, 12> months{};
+    long long previous = -2;
+    int run = 0;
+    for (const auto& [day, seconds] : days) { // (in order of date)
+        if (seconds < 1.0) continue;
+        sum.seconds += seconds;
+        sum.days++;
+        if (seconds > sum.topDaySeconds) { sum.topDaySeconds = seconds; sum.topDay = day; }
+        int month = std::atoi(day.c_str() + 5) - 1;
+        if (month >= 0 && month < 12) months[month] += seconds;
+        long long n = dayNumber(day);
+        run = n == previous + 1 ? run + 1 : 1;
+        sum.longestStreak = std::max(sum.longestStreak, run);
+        previous = n;
+    }
+    for (int m = 0; m < 12; m++) if (months[m] > sum.topMonthSeconds) { sum.topMonthSeconds = months[m]; sum.topMonth = m; }
+    return sum;
+}
+
+void Stats::restore(const StatsData& backup) {
+    if (!ready || backup.device.empty()) return;
+    if (backup.device == data.device) {
+        // This same device: only useful if the backup knows more.
+        if (backup.seconds <= data.seconds) return;
+        std::string name = data.deviceName;
+        data = backup;
+        data.deviceName = name;
+        save();
+        return;
+    }
+    // Another device (or this one before it was reinstalled): add it next to ours.
+    for (char c : backup.device) if (!std::isalnum(static_cast<unsigned char>(c)) && c != '-') return;
+    if (backup.device == "mine") return;
+    std::filesystem::path file = statsFolder / (backup.device + ".json");
+    StatsData have;
+    if (loadStats(file, have) && have.seconds >= backup.seconds) return;
+    saveStats(file, backup);
 }

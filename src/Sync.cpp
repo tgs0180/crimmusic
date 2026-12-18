@@ -10,7 +10,8 @@ Sync::~Sync() {
     if (thread.joinable()) thread.join();
 }
 
-void Sync::start(const std::string& server, const std::filesystem::path& statsFolder, const std::string& device) {
+void Sync::start(const std::string& server, const std::filesystem::path& statsFolder, const std::string& device,
+                 const std::filesystem::path& collectionFolder, const std::set<std::string>& deleted) {
     std::lock_guard<std::mutex> lock(mutex);
     if (shared.state == SyncState::Checking || shared.state == SyncState::Copying) return;
     shared = SyncSnapshot{};
@@ -21,7 +22,7 @@ void Sync::start(const std::string& server, const std::filesystem::path& statsFo
     }
     shared.state = SyncState::Checking;
     if (thread.joinable()) thread.join();
-    thread = std::thread(&Sync::worker, this, server, statsFolder, device);
+    thread = std::thread(&Sync::worker, this, server, statsFolder, device, collectionFolder, deleted);
 }
 
 bool Sync::busy() {
@@ -139,7 +140,46 @@ void Sync::syncStats(const std::string& server, const std::filesystem::path& sta
     shared.statsShared = true;
 }
 
-void Sync::worker(std::string server, std::filesystem::path statsFolder, std::string device) {
+// Swaps playlists and sound presets. Returns the songs that were deleted on the PC.
+std::set<std::string> Sync::syncCollection(const std::string& server, const std::filesystem::path& folder, const std::string& device) {
+    auto problem = [this](const std::string& why) {
+        std::lock_guard<std::mutex> lock(mutex);
+        shared.playlistsError = why;
+        return std::set<std::string>{};
+    };
+    if (folder.empty() || !plainId(device)) return {};
+    std::string answer, body;
+    int code = platform::httpPostFile(server + "/collection", { {"device", device} }, folder / "collection.json", answer, 30);
+    if (code == 404) return problem("Restart crimserver on the PC to sync playlists");
+    if (code != 200) return problem("The PC didn't take the playlists: " + answer);
+    if (platform::httpGet(server + "/collection", {}, body, 30) != 200) return problem("Couldn't get the PC's playlists");
+    std::set<std::string> deleted;
+    try {
+        nlohmann::json all = nlohmann::json::parse(body);
+        if (all.contains("deletedSongs")) for (const auto& [name, when] : all["deletedSongs"].items()) deleted.insert(name);
+        // (an empty answer: desktop crimmusic has no playlists yet)
+        if (all.contains("playlists")) {
+            std::error_code error;
+            std::filesystem::create_directories(folder / "sync", error);
+            std::filesystem::path partial = folder / "sync" / ".pc.json.part";
+            {
+                std::ofstream out(partial, std::ios::binary);
+                out << body;
+                if (!out) return problem("Couldn't save the PC's playlists");
+            }
+            std::filesystem::rename(partial, folder / "sync" / "pc.json", error);
+        }
+    }
+    catch (const std::exception&) {
+        return problem("The PC sent strange playlists");
+    }
+    std::lock_guard<std::mutex> lock(mutex);
+    shared.playlistsShared = true;
+    return deleted;
+}
+
+void Sync::worker(std::string server, std::filesystem::path statsFolder, std::string device,
+                  std::filesystem::path collectionFolder, std::set<std::string> deleted) {
     // --- 1. what does the PC have?
     std::string body;
     int status = platform::httpGet(server + "/library", {}, body, 30);
@@ -149,6 +189,7 @@ void Sync::worker(std::string server, std::filesystem::path statsFolder, std::st
 
     // (stats are small, so they go first)
     syncStats(server, statsFolder, device);
+    std::set<std::string> deletedOnPc = syncCollection(server, collectionFolder, device);
 
     std::set<std::string> pc;
     try {
@@ -179,6 +220,7 @@ void Sync::worker(std::string server, std::filesystem::path statsFolder, std::st
         std::string lrc = stemOf(name) + ".lrc";
         bool phoneLrc = phone.count(lrc) != 0;
         bool pcLrc = pc.count(lrc) != 0;
+        if (pc.count(name) == 0 && deletedOnPc.count(name) != 0) continue; // you deleted it there
         // (the song goes first, so the PC never has lyrics without their song)
         if (pc.count(name) == 0) jobs.push_back(Job{Job::SendSong, name, folder / name, folder / name});
         if (phoneLrc && !pcLrc) jobs.push_back(Job{Job::SendLyrics, lrc, folder / lrc, folder / name});
@@ -186,7 +228,7 @@ void Sync::worker(std::string server, std::filesystem::path statsFolder, std::st
     }
     // Songs only the PC has come to the phone, with their lyrics.
     for (const std::string& name : pc) {
-        if (!isType(name, ".mp3") || phone.count(name) != 0) continue;
+        if (!isType(name, ".mp3") || phone.count(name) != 0 || deleted.count(name) != 0) continue;
         std::string lrc = stemOf(name) + ".lrc";
         jobs.push_back(Job{Job::GetSong, name, folder / name, folder / name});
         if (pc.count(lrc) != 0 && phone.count(lrc) == 0) jobs.push_back(Job{Job::GetLyrics, lrc, folder / lrc, folder / name});
