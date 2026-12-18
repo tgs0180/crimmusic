@@ -124,5 +124,6 @@ add_custom_command(TARGET crimmusic POST_BUILD
         "${FONTS}/OFL.txt"
         "${FONTS}/NotoSansMath-Regular.ttf"
         "${FONTS}/NotoSansMath-OFL.txt"
-        "${ASSET_DEST}/fonts"
-    VERBATIM)
+        "${ASSET_DEST}/fonts")
+# (No VERBATIM here: with Xcode, ASSET_DEST holds a variable that has to be
+# filled in while building, and VERBATIM would turn it into plain text.)
