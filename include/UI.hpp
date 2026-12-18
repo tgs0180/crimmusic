@@ -16,6 +16,9 @@ struct SDL_Renderer;
 #include "Track.hpp"
 #include "Stats.hpp"
 #include "Recommend.hpp"
+#include "Paint.hpp"
+#include "Panels.hpp"
+#include "Session.hpp"
 
 struct Area {
     float x, y, w, h;
@@ -32,7 +35,7 @@ class UI {
 
         bool init();
         bool processEvents();
-        void draw(Player& player, Library& library, SoundCloud& soundcloud, Stats& stats);
+        void draw(Player& player, Library& library, SoundCloud& soundcloud, Stats& stats, Session& session);
         bool takeChosenFolder(std::filesystem::path& out);
         bool NowPlayingTarget{false};
         float nowPlayingSlide{0.0f};
@@ -92,7 +95,7 @@ class UI {
         bool editDirty{false};
         std::string editStatus;
 
-        void drawNpTopBar(Area a, Library& library);
+        void drawNpTopBar(Area a, Player& player, Library& library);
         void drawNpHeader(Area a, const Track& track);
         void drawNpCover(Area a, const Track& track);
         void drawNpTitle(Area a, const Track& track);
@@ -101,14 +104,19 @@ class UI {
         void drawNpLyrics(Area a, Player& player, const Track& track);
         void drawNpBottomBar(Area a, Player& player, Library& library);
         bool npIcon(const char* id, const char* icon, float cx, float cy, float size, unsigned int tint);
-        void drawQueuePopup(Player& player, Library& lib);
+        // a round button with one of the icons from Icons.hpp
+        using DrawIcon = void (*)(ImDrawList*, float, float, float, ImU32);
+        bool roundIcon(const char* id, DrawIcon icon, float cx, float cy, float size, unsigned int tint, const char* tip);
         float npLyricScroll{0.0f};
         std::filesystem::path npLyricSong;
 
         // the library screen (grid of covers)
         void drawLibTopBar(Area a, Library& library);
         void drawLibGrid(Player& player, Library& library);
-        void drawLibTile(Area a, std::size_t index, Player& player, Library& library);
+        void drawLibTile(Area a, std::size_t index, const std::string& lyric, Player& player, Library& library);
+        void drawLibRow(Area a, std::size_t index, const std::string& lyric, Player& player, Library& library);
+        void drawLibTools(Area a, Library& library);
+        void playFromLibrary(std::size_t index, Player& player, Library& library);
         void drawLibPlayerBar(Area a, Player& player, Library& library);
         void drawVolumeBar(Area a, Player& player);
 
@@ -116,6 +124,13 @@ class UI {
         void layoutDesktop(Area full, const Track& track, Player& player, Library& library);
 
         bool desktopLayout{false};
+
+        Session* session{nullptr};   // set at the start of every draw()
+        Panels panels;               // queue, playlists, sound, awards...
+        SoundView soundView;         // the visualizer
+        std::string toast;           // a message at the bottom
+        float toastTime{0.0f};
+        void drawToast(const paint::Rect& screen);
 
         // listening stats window ("wrapped")
         void drawStats(Stats& stats);

@@ -8,7 +8,7 @@
 #include "Mpris.hpp"
 #include "Discord.hpp"
 #include "Stats.hpp"
-#include "Recommend.hpp"
+#include "Session.hpp"
 #include <cstdlib>
 
 namespace fs = std::filesystem;
@@ -24,9 +24,15 @@ int main(int argc, char* argv[]){
     Player player;
     if (!player.init()) return 1;
     player.setVolume(settings.volume);
+
+    const char* home = std::getenv("HOME");
+    const fs::path data = fs::path(home ? home : ".") / ".local" / "share" / "crimmusic";
+    Session session;
+    session.open(data, AppOptions{});
     if (!root.empty() && library.scan(root)){
         std::cout << "Found " << library.size() << " songs" << "\n";
-        if (!player.play(library.currentSong())) return 1;
+        // Continue where you left off, or just start with the first song.
+        if (!session.resume(player, library, true)) player.play(library.currentSong());
     }
     soundcloud.setDownloadFolder(root);
     Discord discord;
@@ -39,29 +45,15 @@ int main(int argc, char* argv[]){
     // Listening stats. The iPhone app's stats land in the same folder when
     // you sync (crimserver saves them there), so the stats window adds them up.
     Stats stats;
-    const char* home = std::getenv("HOME");
-    stats.open(fs::path(home ? home : ".") / ".local" / "share" / "crimmusic" / "stats", "PC", "pc");
+    stats.open(data / "stats", "PC", "pc");
 
     while (ui.processEvents()) {
         mpris.poll();
         discord.poll(player, library);
 
-        // Count listening time for the current song (not for previews from "For you").
-        if (library.empty() || Recommender::isPreview(player.file())) stats.update(false, {}, 0.0f, nullptr);
-        else stats.update(player.isPlaying(), library.currentSong(), player.length(), &library.song(library.currentIndex()));
+        // Goes to the next song, blends them, counts your listening time, saves...
+        session.tick(player, library, stats);
 
-        if (player.isFinished()) {
-            stats.songEnded();
-            if (library.repeatMode() == RepeatMode::One) player.play(library.currentSong());
-            else if (library.repeatMode() == RepeatMode::Off) {
-                if (library.atEnd()) player.stop();
-                else {library.next(); player.play(library.currentSong());}
-            }
-            else if (library.repeatMode() == RepeatMode::All) {
-                library.next(); player.play(library.currentSong());
-            }
-        }
-        
         fs::path newFolder;
         if (ui.takeChosenFolder(newFolder)) {
             if(library.scan(newFolder)) {
@@ -74,11 +66,12 @@ int main(int argc, char* argv[]){
         if (soundcloud.takeFinishedDownloads()) {
             library.rescan();
         }
-        ui.draw(player, library, soundcloud, stats);
+        ui.draw(player, library, soundcloud, stats, session);
     }
     settings.volume = player.volume();
     settings.save();
     stats.save();
+    session.save(player, library);
     return 0;
 }
 

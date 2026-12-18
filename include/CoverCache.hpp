@@ -23,6 +23,8 @@ public:
     SDL_Texture* get(const std::filesystem::path& file) const;
     void update(SDL_Renderer* renderer);
     void clear();
+    // Reads this cover again the next time it's needed (after it was changed).
+    void forget(const std::filesystem::path& file);
 
 private:
     struct Pixels {
@@ -36,6 +38,7 @@ private:
     const int coverSize;
 
     std::map<std::filesystem::path, SDL_Texture*> textures;
+    std::vector<SDL_Texture*> old;   // to be freed before the next frame
     std::set<std::filesystem::path> requested;
 
     std::mutex mutex;

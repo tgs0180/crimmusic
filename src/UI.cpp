@@ -4,6 +4,7 @@
 #include <SDL3/SDL.h>
 #include "Soundcloud.hpp"
 #include "Stats.hpp"
+#include "Icons.hpp"
 #include "imgui.h"
 #include "imgui_impl_sdl3.h"
 #include "imgui_impl_sdlrenderer3.h"
@@ -186,56 +187,6 @@ bool UI::processEvents() {
     return true;
 }
 
-void UI::drawQueuePopup(Player &player, Library &lib) {
-    if (ImGui::BeginPopup("queue")) {
-        ImGui::TextDisabled("Up next");
-        ImGui::Separator();
-        ImGui::BeginChild("Queuelist", ImVec2(500, 400));
-        std::vector<std::size_t> next = lib.upcoming(lib.size());
-        if (next.empty()) ImGui::Text("It's quiet in here...");
-        else {
-            float rowHeight = ImGui::GetTextLineHeightWithSpacing() * 2;
-            float coverSize = 32.0f;
-            ImGuiListClipper clipper;
-            clipper.Begin(static_cast<int>(next.size()));
-            while (clipper.Step()) {
-            for (int k = clipper.DisplayStart; k < clipper.DisplayEnd; k++) {
-                const Track& t = lib.song(next[static_cast<std::size_t>(k)]);
-                ImGui::PushID(k);
-                ImVec2 start = ImGui::GetCursorPos();
-                bool clicked = ImGui::Selectable("##row", false, 0, ImVec2(0, rowHeight));
-                ImGui::SetCursorPos(start);
-                covers.request(t.file);
-                SDL_Texture* tex = covers.get(t.file);
-                if (tex) {
-                    ImGui::Image((ImTextureID)(intptr_t)tex, ImVec2(coverSize, coverSize));
-                }
-                else {
-                    ImGui::Dummy(ImVec2(coverSize, coverSize));
-                }
-                ImGui::SameLine();
-                ImGui::BeginGroup();
-                auto textwidth = ImGui::GetContentRegionAvail().x;
-                ImGui::TextUnformatted(fitText(t.title, textwidth).c_str());
-                ImGui::TextDisabled("%s", fitText(t.artist, textwidth).c_str());
-                ImGui::EndGroup();
-                if (clicked) {
-                    int x = k + 1;
-                    while(x != 0) {
-                        lib.next();
-                        x -= 1;
-                    }
-                    player.play(lib.currentSong());
-                }
-                ImGui::PopID();
-            }
-            }
-        }
-        ImGui::EndChild();
-        ImGui::EndPopup();
-    }
-}
-
 void UI::drawVolume(Player &player, float width) {
     ImGui::SetNextItemWidth(width);
     float vol = player.volume() * 100;
@@ -294,7 +245,8 @@ void UI::drawLyrics(Player &player, Library &library, float x, float y, float wi
     drawList->PopClipRect();
 }
 
-void UI::draw(Player &player, Library &library, SoundCloud &soundcloud, Stats &stats) {
+void UI::draw(Player &player, Library &library, SoundCloud &soundcloud, Stats &stats, Session &currentSession) {
+    session = &currentSession;
     covers.update(renderer);
     bigCovers.update(renderer);
     lyrics.update();
@@ -315,10 +267,12 @@ void UI::draw(Player &player, Library &library, SoundCloud &soundcloud, Stats &s
     ImVec2 origin = ImGui::GetCursorScreenPos();
     ImVec2 size = ImGui::GetContentRegionAvail();
     const float topBar = 64.0f;
+    const float toolBar = 42.0f;
     const float playerBar = 96.0f;
     drawLibTopBar({origin.x, origin.y, size.x, topBar}, library);
-    ImGui::SetCursorScreenPos(ImVec2(origin.x, origin.y + topBar));
-    ImGui::BeginChild("songlist", ImVec2(size.x, size.y - topBar - playerBar));
+    drawLibTools({origin.x, origin.y + topBar, size.x, toolBar}, library);
+    ImGui::SetCursorScreenPos(ImVec2(origin.x, origin.y + topBar + toolBar));
+    ImGui::BeginChild("songlist", ImVec2(size.x, size.y - topBar - toolBar - playerBar));
     drawLibGrid(player, library);
     ImGui::EndChild();
     drawLibPlayerBar({origin.x, origin.y + size.y - playerBar, size.x, playerBar}, player, library);
@@ -353,7 +307,7 @@ void UI::draw(Player &player, Library &library, SoundCloud &soundcloud, Stats &s
         if (!desktopLayout && ratio > 1.25f) desktopLayout=true;
         else if (desktopLayout && ratio < 1.10f) desktopLayout = false;
 
-        if (ImGui::IsKeyPressed(ImGuiKey_Escape)) NowPlayingTarget = false;
+        if (ImGui::IsKeyPressed(ImGuiKey_Escape) && !panels.isOpen()) NowPlayingTarget = false;
 
         if (library.empty()) {
             ImGui::Text("Nothing is playing");
@@ -468,10 +422,17 @@ void UI::draw(Player &player, Library &library, SoundCloud &soundcloud, Stats &s
         ImGui::End();
     }
 
+    // The panel with the queue, playlists, sound and so on, and the animations.
+    paint::Rect screen{viewport->WorkPos.x, viewport->WorkPos.y, viewport->WorkSize.x, viewport->WorkSize.y};
+    Panels::Env env{player, library, *session, stats, covers, bigCovers, lyrics, window, {fontRegular, fontBold, fontBold}};
+    panels.draw(env, screen, 0.0f, 0.0f);
+    drawToast(screen);
+
     ImGui::Render();
     SDL_SetRenderDrawColor(renderer, 0x0d, 0x08, 0x09, 255);
     SDL_RenderClear(renderer);
     ImGui_ImplSDLRenderer3_RenderDrawData(ImGui::GetDrawData(), renderer);
+    panels.finishFrame(renderer, window);
     SDL_RenderPresent(renderer);
 }
 
@@ -915,7 +876,36 @@ bool UI::npIcon(const char* id, const char* icon, float cx, float cy, float size
     return clicked;
 }
 
-void UI::drawNpTopBar(Area a, Library& library) {
+bool UI::roundIcon(const char* id, DrawIcon icon, float cx, float cy, float size, unsigned int tint, const char* tip) {
+    ImGui::SetCursorScreenPos(ImVec2(cx - 18, cy - 18));
+    bool clicked = ImGui::InvisibleButton(id, ImVec2(36, 36));
+    ImGui::SetItemTooltip("%s", tip);
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    if (ImGui::IsItemHovered()) dl->AddCircleFilled(ImVec2(cx, cy), 18, IM_COL32(255, 255, 255, 18));
+    icon(dl, cx, cy, size, tint);
+    return clicked;
+}
+
+// A short message at the bottom that fades away.
+void UI::drawToast(const paint::Rect& screen) {
+    std::string fresh = panels.takeToast();
+    if (!fresh.empty()) {
+        toast = fresh;
+        toastTime = 3.5f;
+    }
+    if (toastTime <= 0.0f) return;
+    toastTime -= ImGui::GetIO().DeltaTime;
+    float alpha = std::clamp(toastTime / 0.4f, 0.0f, 1.0f);
+    std::string line = paint::fit(fontRegular, 16, toast, screen.w - 80);
+    float w = paint::width(fontRegular, 16, line) + 40;
+    paint::Rect r{screen.cx() - w / 2, screen.y + screen.h - 154, w, 42};
+    ImDrawList* dl = ImGui::GetForegroundDrawList();
+    paint::fill(dl, r, paint::col(paint::overlay, alpha), 21);
+    dl->AddRect(r.min(), r.max(), paint::col(paint::crimson, 0.6f * alpha), 21, 1.5f);
+    paint::centred(dl, fontRegular, 16, r.cx(), r.y + 11, paint::col(paint::text, alpha), line);
+}
+
+void UI::drawNpTopBar(Area a, Player& player, Library& library) {
     ImDrawList* dl = ImGui::GetWindowDrawList();
     ImU32 white = ImGui::GetColorU32(ImGuiCol_Text);
     float cy = a.y + a.h / 2;
@@ -933,8 +923,25 @@ void UI::drawNpTopBar(Area a, Library& library) {
     if (ImGui::IsItemHovered()) dl->AddCircleFilled(ImVec2(rightX, cy), 18, IM_COL32(255, 255, 255, 18));
     for (int i = -1; i <= 1; i++) dl->AddCircleFilled(ImVec2(rightX + i * 8.0f, cy), 2.5f, white);
 
+    ImU32 crimson = ImGui::GetColorU32(hexColor(palette::crimson));
+    float x = rightX - 46;
+    if (roundIcon("##npsound", icon::sliders, x, cy, 20, session->sound(library).isFlat() ? white : crimson, "Sound")) panels.toggle(Page::Sound);
+    x -= 42;
+    if (roundIcon("##npblend", icon::blend, x, cy, 21, session->options.transition == Transition::Off ? white : crimson, "Transitions")) panels.toggle(Page::Transitions);
+    x -= 42;
+    if (roundIcon("##npsleep", icon::moon, x, cy, 20, session->sleeping() ? crimson : white, "Sleep timer")) panels.toggle(Page::Sleep);
+    if (session->sleeping() && !session->sleepsAfterSong()) {
+        std::string left = paint::clock(session->sleepSecondsLeft());
+        drawText(fontRegular, 14, x - 22 - textWidth(fontRegular, 14, left.c_str()), cy - 9, crimson, left.c_str());
+    }
+
     ImGui::SetNextWindowPos(ImVec2(rightX, cy + 18), ImGuiCond_Appearing, ImVec2(1.0f, 0.0f));
     if (ImGui::BeginPopup("npmenu")) {
+        bool real = !library.empty() && !Recommender::isPreview(player.file());
+        if (ImGui::MenuItem("This song...", nullptr, false, real)) panels.openSong(library.currentSong());
+        if (ImGui::MenuItem("Share lyrics", nullptr, false, real)) panels.shareLyrics(library.currentSong());
+        if (ImGui::MenuItem("Visualizer and looks")) panels.open(Page::Looks);
+        ImGui::Separator();
         if (ImGui::MenuItem("Edit lyrics", nullptr, false, !library.empty())) {
             loadEditLyrics(library.currentSong());
             showEditLyrics = true;
@@ -997,8 +1004,14 @@ void UI::drawNpCover(Area a, const Track& track) {
 void UI::drawNpTitle(Area a, const Track& track) {
     ImU32 text = ImGui::GetColorU32(ImGuiCol_Text);
     ImU32 subtle = ImGui::GetColorU32(hexColor(palette::subtle));
-    drawText(fontBold, 32, a.x, a.y, text, fitTextIn(fontBold, 32, track.title, a.w).c_str());
-    drawText(fontRegular, 22, a.x, a.y + 32 + 4, subtle, fitTextIn(fontRegular, 22, track.artist, a.w).c_str());
+    float w = a.w - 48; // room for the heart
+    drawText(fontBold, 32, a.x, a.y, text, fitTextIn(fontBold, 32, track.title, w).c_str());
+    drawText(fontRegular, 22, a.x, a.y + 32 + 4, subtle, fitTextIn(fontRegular, 22, track.artist, w).c_str());
+    std::string name = track.file.filename().string();
+    bool liked = session->collection.liked(name);
+    if (roundIcon("##npheart", liked ? icon::heart_ : icon::heartEmpty, a.x + a.w - 18, a.y + 24, 26, ImGui::GetColorU32(hexColor(liked ? palette::crimson : palette::subtle)), liked ? "Remove from likes" : "Like")) {
+        session->collection.setLiked(name, !liked);
+    }
 }
 
 void UI::drawNpControls(Area a, Player& player, Library& library) {
@@ -1055,8 +1068,11 @@ void UI::drawNpProgress(Area a, Player& player, bool timesBeside) {
     float length = player.length();
     float fraction = length > 0 ? player.position() / length : 0.0f;
 
-    ImGui::SetCursorScreenPos(ImVec2(barX, lineY - 10));
-    ImGui::InvisibleButton("##seek", ImVec2(barW, 20));
+    bool wave = session->options.waveform;
+    float waveH = timesBeside ? 28.0f : 30.0f;
+
+    ImGui::SetCursorScreenPos(ImVec2(barX, lineY - (wave ? waveH / 2 : 10)));
+    ImGui::InvisibleButton("##seek", ImVec2(barW, wave ? waveH : 20));
     bool hovered = ImGui::IsItemHovered();
     bool active = ImGui::IsItemActive();
 
@@ -1068,12 +1084,21 @@ void UI::drawNpProgress(Area a, Player& player, bool timesBeside) {
 
     ImDrawList* dl = ImGui::GetWindowDrawList();
     float knobX = barX + fraction * barW;
-    dl->AddRectFilled(ImVec2(barX, lineY -1.5f), ImVec2(barX + barW, lineY + 1.5f), IM_COL32(255,255,255,50), 2.0f);
-    dl->AddRectFilled(ImVec2(barX, lineY - 1.5f), ImVec2(knobX, lineY + 1.5f), ImGui::GetColorU32(hexColor(palette::crimson)), 2.0f);
-    dl->AddCircleFilled(ImVec2(knobX, lineY), (hovered || active) ? 8.0f : 6.0f, IM_COL32_WHITE);
+    if (wave) {
+        const SongShape* shape = Recommender::isPreview(player.file()) ? nullptr : session->analysis.get(player.file());
+        paint::waveform(dl, {barX, lineY - waveH / 2, barW, waveH}, shape, fraction);
+        if (hovered || active) dl->AddRectFilled(ImVec2(knobX - 1, lineY - waveH / 2), ImVec2(knobX + 1, lineY + waveH / 2), IM_COL32_WHITE, 1.0f);
+        // the time under the mouse
+        if (hovered && !active && length > 0) ImGui::SetTooltip("%s", paint::clock((ImGui::GetIO().MousePos.x - barX) / barW * length).c_str());
+    }
+    else {
+        dl->AddRectFilled(ImVec2(barX, lineY -1.5f), ImVec2(barX + barW, lineY + 1.5f), IM_COL32(255,255,255,50), 2.0f);
+        dl->AddRectFilled(ImVec2(barX, lineY - 1.5f), ImVec2(knobX, lineY + 1.5f), ImGui::GetColorU32(hexColor(palette::crimson)), 2.0f);
+        dl->AddCircleFilled(ImVec2(knobX, lineY), (hovered || active) ? 8.0f : 6.0f, IM_COL32_WHITE);
+    }
 
     ImU32 subtle = ImGui::GetColorU32(hexColor(palette::subtle));
-    float timeY = timesBeside ? lineY - timeSize / 2 - 1 : a.y + 22;
+    float timeY = timesBeside ? lineY - timeSize / 2 - 1 : a.y + 26;
     char buffer[16];
     int minutes, seconds;
     splitTime(fraction * length, minutes, seconds);
@@ -1133,6 +1158,19 @@ void UI::drawNpLyrics(Area a, Player& player, const Track& track) {
     float windowRight = windowLeft + ImGui::GetWindowSize().x;
     float centreX = a.x + a.w / 2;
     float maxWidth = 2.0f * std::min(centreX - windowLeft, windowRight - centreX) - 48.0f;
+
+    // Click a line to jump to it.
+    ImGui::SetCursorScreenPos(ImVec2(a.x, lineTop));
+    bool clicked = ImGui::InvisibleButton("##lyrics", ImVec2(std::max(1.0f, a.w), lineBottom - lineTop));
+    int pointed = -1;
+    if (ImGui::IsItemHovered() && player.file() == track.file) {
+        pointed = static_cast<int>(std::lround(npLyricScroll + (ImGui::GetIO().MousePos.y - centreY) / spacing));
+        if (pointed < 0 || pointed >= static_cast<int>(lines.size()) || lines[static_cast<std::size_t>(pointed)].text.empty()) pointed = -1;
+        else {
+            ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+            if (clicked) player.seek(lines[static_cast<std::size_t>(pointed)].time + 0.02f);
+        }
+    }
     dl->PushClipRect(ImVec2(windowLeft, lineTop + 2), ImVec2(windowRight, lineBottom - 1), true);
     int first = static_cast<int>(std::floor(npLyricScroll)) - 2;
     for (int i = first; i <= first + 5; i++) {
@@ -1144,6 +1182,7 @@ void UI::drawNpLyrics(Area a, Player& player, const Track& track) {
         ImFont* font = closeness > 0.5f ? fontBold : fontRegular;
         float alpha = (d <= 1.0f ? 0.6f + 0.4f * closeness : 0.6f * std::max(0.0f, 2.0f - d)) * dim;
         ImVec4 colour(grey.x + (pink.x - grey.x) * closeness, grey.y + (pink.y - grey.y) * closeness, grey.z + (pink.z - grey.z) * closeness, alpha);
+        if (i == pointed) colour = hexColor(palette::text);
         std::string text = fitTextIn(font, size, lines[static_cast<std::size_t>(i)].text, maxWidth);
         if (text.empty()) continue;
         float y = centreY + offset * spacing - size / 2;
@@ -1162,15 +1201,14 @@ static void drawSpeaker(ImDrawList* dl, float cx, float cy, ImU32 colour) {
     dl->PathStroke(colour, ImDrawFlags_None, 1.8f);
 }
 
-void UI::drawNpBottomBar(Area a, Player& player, Library& library) {
+void UI::drawNpBottomBar(Area a, Player& player, Library&) {
     ImU32 white = ImGui::GetColorU32(ImGuiCol_Text);
     float cy = a.y + a.h / 2;
 
     float leftX = a.x + 36;
-    if (npIcon("##npqueue", "list-video", leftX, cy, 26.0f, white)) ImGui::OpenPopup("queue");
+    if (npIcon("##npqueue", "list-video", leftX, cy, 26.0f, white)) panels.toggle(Page::Queue);
     ImGui::SetItemTooltip("Queue");
-    ImGui::SetNextWindowPos(ImVec2(leftX - 20, a.y), ImGuiCond_Appearing, ImVec2(0.0f, 1.0f));
-    drawQueuePopup(player, library);
+    if (roundIcon("##npmore", icon::menu, leftX + 46, cy, 22, white, "Playlists, artists, awards...")) panels.toggle(Page::Menu);
 
     float rightX = a.x + a.w - 36;
     ImGui::SetCursorScreenPos(ImVec2(rightX - 20, cy - 18));
@@ -1194,9 +1232,13 @@ void UI::layoutPortrait(Area full, const Track& track, Player& player, Library& 
     float colX = full.x + (full.w - colW) / 2;
     float cover = std::max(80.0f, std::min(colW, full.h - fixed));
 
+    Visualizer mode = session->options.visualizer;
+    if (mode != Visualizer::Off && mode != Visualizer::Ring) soundView.draw(ImGui::GetWindowDrawList(), {full.x, full.y + full.h * 0.55f, full.w, full.h * 0.45f}, player, mode, 0.30f);
+
     float y = full.y;
-    drawNpTopBar({full.x, y, full.w, topBar}, library);                     y += topBar;
+    drawNpTopBar({full.x, y, full.w, topBar}, player, library);                     y += topBar;
     drawNpHeader({colX, y, colW, header}, track);                           y += header;
+    if (mode == Visualizer::Ring) soundView.ring(ImGui::GetWindowDrawList(), {colX + (colW - cover) / 2, y, cover, cover}, player, 1.0f);
     drawNpCover({colX + (colW - cover) / 2, y, cover, cover}, track);       y += cover;
     drawNpTitle({colX, y, colW, title}, track);                             y += title;
     drawNpProgress({colX, y, colW, progress}, player);                      y += progress;
@@ -1209,8 +1251,10 @@ void UI::layoutDesktop(Area full, const Track& track, Player& player, Library& l
     const float topBar = 50, title = 90, progress = 50, controls = 100, lyrics = 160, bottomBar = 50;
     const float margin = full.w * 0.06f;
     const float gap = 60;
+    Visualizer mode = session->options.visualizer;
+    if (mode != Visualizer::Off && mode != Visualizer::Ring) soundView.draw(ImGui::GetWindowDrawList(), {full.x, full.y + full.h * 0.45f, full.w, full.h * 0.55f}, player, mode, 0.30f);
 
-    drawNpTopBar({full.x, full.y, full.w, topBar}, library);
+    drawNpTopBar({full.x, full.y, full.w, topBar}, player, library);
     drawNpBottomBar({full.x, full.y + full.h - bottomBar, full.w, bottomBar}, player, library);
 
     float midY = full.y + topBar;
@@ -1219,6 +1263,7 @@ void UI::layoutDesktop(Area full, const Track& track, Player& player, Library& l
     float cover = std::min(full.w * 0.42f, midH * 0.75f);
     float coverX = full.x + margin;
     float coverY = midY + (midH - cover) / 2;
+    if (mode == Visualizer::Ring) soundView.ring(ImGui::GetWindowDrawList(), {coverX, coverY, cover, cover}, player, 1.0f);
     drawNpCover({coverX, coverY, cover, cover}, track);
 
     float rightX = coverX + cover + gap;
@@ -1255,7 +1300,21 @@ void UI::drawLibTopBar(Area a, Library& library) {
         if (ImGui::MenuItem("Choose folder")) {
             SDL_ShowOpenFolderDialog(onFolderChosen, this, window, nullptr, false);
         }
-        ImGui::MenuItem("Settings");
+        if (ImGui::MenuItem("Playlists")) panels.open(Page::Playlists);
+        if (ImGui::MenuItem("Artists")) panels.open(Page::Artists);
+        if (ImGui::MenuItem("Albums")) panels.open(Page::Albums);
+        if (ImGui::MenuItem("Queue")) panels.open(Page::Queue);
+        ImGui::Separator();
+        if (ImGui::MenuItem("Sound")) panels.open(Page::Sound);
+        if (ImGui::MenuItem("Transitions")) panels.open(Page::Transitions);
+        if (ImGui::MenuItem("Sleep timer")) panels.open(Page::Sleep);
+        if (ImGui::MenuItem("Visualizer and looks")) panels.open(Page::Looks);
+        ImGui::Separator();
+        if (ImGui::MenuItem("Awards")) panels.open(Page::Awards);
+        if (ImGui::MenuItem("Wrapped")) panels.open(Page::Wrapped);
+        if (ImGui::MenuItem("ListenBrainz")) panels.open(Page::Scrobble);
+        if (ImGui::MenuItem("Backup")) panels.open(Page::Backup);
+        ImGui::Separator();
         if (ImGui::MenuItem("Search 3rd party")) {
             showSoundCloud = true;
         }
@@ -1319,7 +1378,7 @@ void UI::drawLibTopBar(Area a, Library& library) {
     ImGui::SetNextItemWidth(searchW);
     ImGui::SetNextItemAllowOverlap();
     if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_F)) ImGui::SetKeyboardFocusHere();
-    ImGui::InputTextWithHint("##search", "Search...  (Ctrl+F)", searchText, sizeof(searchText));
+    ImGui::InputTextWithHint("##search", "Search songs or lyrics  (Ctrl+F)", searchText, sizeof(searchText));
     ImGui::PopStyleVar(2);
 
     // an x inside the search box to clear it
@@ -1330,6 +1389,66 @@ void UI::drawLibTopBar(Area a, Library& library) {
         ImU32 colour = ImGui::IsItemHovered() ? text : subtle;
         dl->AddLine(ImVec2(xx - 4, cy - 4), ImVec2(xx + 4, cy + 4), colour, 1.8f);
         dl->AddLine(ImVec2(xx - 4, cy + 4), ImVec2(xx + 4, cy - 4), colour, 1.8f);
+    }
+}
+
+// The row under the top bar: quick ways to the panels, the order, and covers or list.
+void UI::drawLibTools(Area a, Library&) {
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const float margin = 24.0f;
+    float cy = a.y + a.h / 2 - 4;
+    ImU32 white = ImGui::GetColorU32(ImGuiCol_Text);
+    ImU32 muted = ImGui::GetColorU32(hexColor(palette::muted));
+    ImU32 crimson = ImGui::GetColorU32(hexColor(palette::crimson));
+
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 15.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(13, 4));
+    ImGui::PushFont(fontRegular, 15);
+    float y = cy - ImGui::GetFrameHeight() / 2;
+    float x = a.x + margin;
+    auto pill = [&](const char* label, bool on) {
+        ImGui::PushStyleColor(ImGuiCol_Button, on ? hexColor(palette::crimson, 0.35f) : hexColor(palette::surface));
+        ImGui::SetCursorScreenPos(ImVec2(x, y));
+        bool clicked = ImGui::Button(label);
+        ImGui::PopStyleColor();
+        x += ImGui::GetItemRectSize().x + 8;
+        return clicked;
+    };
+    const std::pair<const char*, Page> pages[] = { { "Playlists", Page::Playlists }, { "Artists", Page::Artists }, { "Albums", Page::Albums }, { "Awards", Page::Awards } };
+    for (const auto& [label, page] : pages) if (pill(label, panels.isOpen(page))) panels.toggle(page);
+
+    // right side: the order, then covers or list
+    AppOptions& o = session->options;
+    float right = a.x + a.w - margin - 12;
+    if (roundIcon("##aslist", icon::list, right, cy, 18, o.grid ? muted : crimson, "List")) { o.grid = false; session->optionsChanged(); }
+    if (roundIcon("##asgrid", icon::grid, right - 38, cy, 18, o.grid ? crimson : muted, "Covers")) { o.grid = true; session->optionsChanged(); }
+    static const char* names[] = { "File name", "Title", "Artist", "Album", "Date added", "Most played" };
+    std::string label = std::string("Sort: ") + names[static_cast<int>(o.sort)];
+    float labelW = ImGui::CalcTextSize(label.c_str()).x + 26;
+    x = right - 38 - 30 - labelW;
+    float arrowX = x - 16;
+    if (pill(label.c_str(), false)) ImGui::OpenPopup("sort");
+    ImGui::SetCursorScreenPos(ImVec2(arrowX - 12, cy - 12));
+    if (ImGui::InvisibleButton("##reverse", ImVec2(24, 24))) { o.sortReversed = !o.sortReversed; session->optionsChanged(); }
+    ImGui::SetItemTooltip("Turn the order around");
+    ImU32 c = ImGui::IsItemHovered() ? white : o.sortReversed ? crimson : muted;
+    float d = o.sortReversed ? -1.0f : 1.0f; // which way the arrow points
+    dl->AddLine(ImVec2(arrowX, cy - 6), ImVec2(arrowX, cy + 6), c, 1.8f);
+    dl->AddLine(ImVec2(arrowX - 4, cy + 2 * d), ImVec2(arrowX, cy + 6 * d), c, 1.8f);
+    dl->AddLine(ImVec2(arrowX + 4, cy + 2 * d), ImVec2(arrowX, cy + 6 * d), c, 1.8f);
+    ImGui::PopFont();
+    ImGui::PopStyleVar(2);
+
+    ImGui::SetNextWindowPos(ImVec2(arrowX + 16, cy + 18), ImGuiCond_Appearing);
+    if (ImGui::BeginPopup("sort")) {
+        for (int i = 0; i < 6; i++) {
+            if (ImGui::MenuItem(names[i], nullptr, static_cast<int>(o.sort) == i)) {
+                o.sort = static_cast<SortMode>(i);
+                o.sortReversed = false;
+                session->optionsChanged();
+            }
+        }
+        ImGui::EndPopup();
     }
 }
 
@@ -1355,13 +1474,44 @@ void UI::drawLibGrid(Player& player, Library& library) {
 
     std::string query = toLower(searchText);
     std::vector<std::size_t> shown;
-    for (std::size_t i = 0; i < library.size(); i++) {
+    std::vector<std::string> sung;    // the line that matched, for songs found by their lyrics
+    for (std::size_t i : session->view(library)) {
         const Track& track = library.song(i);
-        if (query.empty() || toLower(track.title + " - " + track.artist).find(query) != std::string::npos) shown.push_back(i);
+        if (query.empty() || toLower(track.title + " - " + track.artist + " - " + track.album).find(query) != std::string::npos) shown.push_back(i);
+    }
+    sung.resize(shown.size());
+    if (!query.empty()) {
+        // songs where they sing it come after the ones that are called it
+        auto found = session->lyricsIndex.search(searchText);
+        std::vector<std::size_t> already = shown;
+        std::sort(already.begin(), already.end());
+        for (std::size_t i : session->view(library)) {
+            auto it = found.find(library.song(i).file);
+            if (it == found.end() || std::binary_search(already.begin(), already.end(), i)) continue;
+            shown.push_back(i);
+            sung.push_back(it->second);
+        }
     }
     if (shown.empty()) {
         std::string line = "No songs match \"" + std::string(searchText) + "\"";
         centred(fontRegular, 16, start.y + size.y / 2 - 12, subtle, line.c_str());
+        return;
+    }
+
+    if (!session->options.grid) {
+        const float h = 56.0f;
+        ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0, 0));
+        ImGuiListClipper clipper;
+        clipper.Begin(static_cast<int>(shown.size()), h);
+        while (clipper.Step()) {
+            for (int i = clipper.DisplayStart; i < clipper.DisplayEnd; i++) {
+                ImVec2 at = ImGui::GetCursorScreenPos();
+                drawLibRow({at.x + margin - 8, at.y, size.x - margin * 2 + 16, h}, shown[static_cast<std::size_t>(i)], sung[static_cast<std::size_t>(i)], player, library);
+                ImGui::SetCursorScreenPos(at);
+                ImGui::Dummy(ImVec2(1.0f, h));
+            }
+        }
+        ImGui::PopStyleVar();
         return;
     }
 
@@ -1383,7 +1533,7 @@ void UI::drawLibGrid(Player& player, Library& library) {
             for (int col = 0; col < columns; col++) {
                 std::size_t k = static_cast<std::size_t>(row * columns + col);
                 if (k >= shown.size()) break;
-                drawLibTile({rowStart.x + margin + col * (tile + gap), rowStart.y, tile, rowHeight}, shown[k], player, library);
+                drawLibTile({rowStart.x + margin + col * (tile + gap), rowStart.y, tile, rowHeight}, shown[k], sung[k], player, library);
             }
             ImGui::SetCursorScreenPos(rowStart);
             ImGui::Dummy(ImVec2(1.0f, rowHeight + gap - spacingY));
@@ -1392,8 +1542,58 @@ void UI::drawLibGrid(Player& player, Library& library) {
     clipper.End();
 }
 
+void UI::playFromLibrary(std::size_t index, Player& player, Library& library) {
+    library.playFrom(session->view(library), index, "");
+    player.play(library.currentSong());
+}
+
+// One song in the list.
+void UI::drawLibRow(Area a, std::size_t index, const std::string& lyric, Player& player, Library& library) {
+    const Track& track = library.song(index);
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    ImU32 subtle = ImGui::GetColorU32(hexColor(palette::subtle));
+    bool current = index == library.currentIndex() && !Recommender::isPreview(player.file());
+
+    ImGui::PushID(static_cast<int>(index));
+    ImGui::SetCursorScreenPos(ImVec2(a.x, a.y));
+    ImGui::SetNextItemAllowOverlap();
+    bool clicked = ImGui::InvisibleButton("##row", ImVec2(a.w, a.h));
+    bool hovered = ImGui::IsItemHovered();
+    if (ImGui::IsItemClicked(ImGuiMouseButton_Right)) panels.openSong(track.file);
+    if (hovered) dl->AddRectFilled(ImVec2(a.x, a.y), ImVec2(a.x + a.w, a.y + a.h), ImGui::GetColorU32(hexColor(palette::surface)), 10.0f);
+
+    covers.request(track.file);
+    SDL_Texture* tex = covers.get(track.file);
+    ImVec2 min(a.x + 8, a.y + 6), max(a.x + 52, a.y + 50);
+    if (tex != nullptr) dl->AddImageRounded((ImTextureID)(intptr_t)tex, min, max, ImVec2(0, 0), ImVec2(1, 1), IM_COL32_WHITE, 6.0f);
+    else {
+        dl->AddRectFilled(min, max, ImGui::GetColorU32(hexColor(palette::overlay)), 6.0f);
+        icon::note(dl, (min.x + max.x) / 2, (min.y + max.y) / 2, 18, ImGui::GetColorU32(hexColor(palette::muted)));
+    }
+
+    // title and artist left, album in the middle (if there's room), then plays and the dots
+    float right = a.x + a.w - 60;
+    float tx = max.x + 14;
+    bool wide = a.w > 700 && lyric.empty();
+    float tw = (wide ? a.x + a.w * 0.55f : right) - tx - 10;
+    drawText(fontRegular, 16, tx, a.y + 8, ImGui::GetColorU32(hexColor(current ? palette::pink : palette::text)), fitTextIn(fontRegular, 16, track.title, tw).c_str());
+    if (lyric.empty()) drawText(fontRegular, 14, tx, a.y + 30, subtle, fitTextIn(fontRegular, 14, track.artist, tw).c_str());
+    else drawText(fontRegular, 14, tx, a.y + 30, ImGui::GetColorU32(hexColor(palette::pink, 0.8f)), fitTextIn(fontRegular, 14, "\"" + lyric + "\"", tw).c_str());
+    if (wide) drawText(fontRegular, 14, a.x + a.w * 0.55f, a.y + 19, subtle, fitTextIn(fontRegular, 14, track.album, right - a.x - a.w * 0.55f - 20).c_str());
+
+    if (roundIcon("##more", icon::dots, a.x + a.w - 30, a.y + a.h / 2, 20, ImGui::GetColorU32(hexColor(hovered ? palette::text : palette::muted)), "More")) {
+        panels.openSong(track.file);
+        clicked = false;
+    }
+    ImGui::PopID();
+    if (clicked) {
+        if (current) player.togglePause();
+        else playFromLibrary(index, player, library);
+    }
+}
+
 // One song in the grid: the cover (a.w x a.w) with the title and artist under it.
-void UI::drawLibTile(Area a, std::size_t index, Player& player, Library& library) {
+void UI::drawLibTile(Area a, std::size_t index, const std::string& lyric, Player& player, Library& library) {
     const Track& track = library.song(index);
     ImDrawList* dl = ImGui::GetWindowDrawList();
     ImU32 crimson = ImGui::GetColorU32(hexColor(palette::crimson));
@@ -1401,8 +1601,18 @@ void UI::drawLibTile(Area a, std::size_t index, Player& player, Library& library
 
     ImGui::PushID(static_cast<int>(index));
     ImGui::SetCursorScreenPos(ImVec2(a.x, a.y));
+    ImGui::SetNextItemAllowOverlap();
     bool clicked = ImGui::InvisibleButton("##tile", ImVec2(a.w, a.h));
-    bool hovered = ImGui::IsItemHovered();
+    bool hovered = ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenOverlappedByItem);
+    if (ImGui::IsItemClicked(ImGuiMouseButton_Right)) panels.openSong(track.file);
+    // three dots in the corner of the cover: everything you can do with this song
+    bool dotsHovered = false;
+    ImVec2 dots(a.x + a.w - 22, a.y + 22);
+    if (hovered) {
+        ImGui::SetCursorScreenPos(ImVec2(dots.x - 16, dots.y - 16));
+        if (ImGui::InvisibleButton("##more", ImVec2(32, 32))) panels.openSong(track.file);
+        dotsHovered = ImGui::IsItemHovered();
+    }
     ImGui::PopID();
     if (hovered) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
 
@@ -1430,6 +1640,8 @@ void UI::drawLibTile(Area a, std::size_t index, Player& player, Library& library
     if (hovered) {
         // darken the cover and show a round play (or pause) button in the middle
         dl->AddRectFilled(min, max, IM_COL32(0, 0, 0, 110), rounding);
+        dl->AddCircleFilled(dots, 15, dotsHovered ? crimson : IM_COL32(0, 0, 0, 150));
+        icon::dots(dl, dots.x, dots.y, 18, IM_COL32_WHITE);
         dl->AddCircleFilled(centre, 26, crimson);
         bool pause = current && player.isPlaying();
         SDL_Texture* icon = icons.get(pause ? "pause" : "play");
@@ -1454,14 +1666,12 @@ void UI::drawLibTile(Area a, std::size_t index, Player& player, Library& library
     float ty = max.y + 9;
     ImU32 titleColour = current ? ImGui::GetColorU32(hexColor(palette::pink)) : ImGui::GetColorU32(ImGuiCol_Text);
     drawText(fontRegular, 16, a.x + 2, ty, titleColour, fitTextIn(fontRegular, 16, track.title, a.w - 4).c_str());
-    drawText(fontRegular, 14, a.x + 2, ty + 22, ImGui::GetColorU32(hexColor(palette::subtle)), fitTextIn(fontRegular, 14, track.artist, a.w - 4).c_str());
+    if (lyric.empty()) drawText(fontRegular, 14, a.x + 2, ty + 22, ImGui::GetColorU32(hexColor(palette::subtle)), fitTextIn(fontRegular, 14, track.artist, a.w - 4).c_str());
+    else drawText(fontRegular, 14, a.x + 2, ty + 22, ImGui::GetColorU32(hexColor(palette::pink, 0.8f)), fitTextIn(fontRegular, 14, "\"" + lyric + "\"", a.w - 4).c_str());
 
     if (clicked) {
         if (current) player.togglePause();
-        else {
-            library.setCurrent(index);
-            player.play(library.currentSong());
-        }
+        else playFromLibrary(index, player, library);
     }
 }
 
@@ -1593,10 +1803,11 @@ void UI::drawLibPlayerBar(Area a, Player& player, Library& library) {
     drawSpeaker(dl, volumeX - 22, cy, subtle);
 
     float queueX = volumeX - 70;
-    if (npIcon("##libqueue", "list-video", queueX, cy, 20, white)) ImGui::OpenPopup("queue");
+    if (npIcon("##libqueue", "list-video", queueX, cy, 20, white)) panels.toggle(Page::Queue);
     ImGui::SetItemTooltip("Queue");
-    ImGui::SetNextWindowPos(ImVec2(a.x + a.w - margin, a.y - 6), ImGuiCond_Appearing, ImVec2(1.0f, 1.0f));
-    drawQueuePopup(player, library);
+    if (sideW > 250) {
+        if (roundIcon("##libsound", icon::sliders, queueX - 40, cy, 18, session->sound(library).isFlat() ? white : crimson, "Sound")) panels.toggle(Page::Sound);
+    }
 }
 
 // ------------------------------------------------------------------ stats window

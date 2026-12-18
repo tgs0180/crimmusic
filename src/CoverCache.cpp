@@ -70,6 +70,8 @@ void CoverCache::request(const std::filesystem::path &file) {
 }
 
 void CoverCache::clear() {
+    for (SDL_Texture* texture : old) SDL_DestroyTexture(texture);
+    old.clear();
     {
         std::lock_guard<std::mutex> lock(mutex);
         stopping = true;
@@ -83,6 +85,8 @@ void CoverCache::clear() {
 }
 
 void CoverCache::update(SDL_Renderer *renderer) {
+    for (SDL_Texture* texture : old) SDL_DestroyTexture(texture);
+    old.clear();
     std::vector<Pixels> finished;
     {
         std::lock_guard<std::mutex> lock(mutex);
@@ -95,6 +99,16 @@ void CoverCache::update(SDL_Renderer *renderer) {
         SDL_UpdateTexture(texture, nullptr, p.rgba.data(), coverSize*4);
         textures[p.file] = texture;
     }
+}
+
+void CoverCache::forget(const std::filesystem::path &file) {
+    auto it = textures.find(file);
+    if (it != textures.end()) {
+        // (it may still be used by the frame that's being drawn right now)
+        if (it->second != nullptr) old.push_back(it->second);
+        textures.erase(it);
+    }
+    requested.erase(file);
 }
 
 SDL_Texture* CoverCache::get(const std::filesystem::path &file) const {
