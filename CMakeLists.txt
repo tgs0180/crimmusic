@@ -1,5 +1,6 @@
 cmake_minimum_required(VERSION 3.24)
 
+# The iPhone app. (The desktop app is built with xmake, see xmake.lua.)
 # On the Mac (GitHub Actions) this is configured with -DCMAKE_SYSTEM_NAME=iOS.
 # On Linux it builds a desktop test version in a phone-sized window.
 project(crimmusic VERSION 2.0 LANGUAGES C CXX)
@@ -61,51 +62,33 @@ target_include_directories(imgui PUBLIC ${imgui_SOURCE_DIR} ${imgui_SOURCE_DIR}/
 target_link_libraries(imgui PUBLIC SDL3::SDL3-static)
 
 # ---------------------------------------------------------------- the app
-set(APP_SOURCES
-    src/main.cpp
-    src/UI.cpp
-    src/Player.cpp
-    src/Library.cpp
-    src/CoverCache.cpp
-    src/Lyrics.cpp
-    src/Online.cpp
-    src/Sync.cpp
-    src/Stats.cpp
-    src/Recommend.cpp
-    src/Analysis.cpp
-    src/Awards.cpp
-    src/Cards.cpp
-    src/Collection.cpp
-    src/Deck.cpp
-    src/LyricsIndex.cpp
-    src/Paint.cpp
-    src/Panels.cpp
-    src/Scrobbler.cpp
-    src/Session.cpp
-    src/Sound.cpp
-    src/Tags.cpp
-    src/miniaudio.cpp
-    src/stb_impl.cpp)
+# shared/ is the same code as in the desktop app. New files in there are found
+# by themselves (CONFIGURE_DEPENDS).
+file(GLOB APP_SOURCES CONFIGURE_DEPENDS
+    "${CMAKE_SOURCE_DIR}/shared/src/*.cpp"
+    "${CMAKE_SOURCE_DIR}/ios/src/*.cpp")
 
 if(IOS)
     list(APPEND APP_SOURCES
-        src/platform/ios/Platform.mm
-        src/platform/ios/Host.mm
-        src/platform/ios/NowPlaying.mm)
+        ios/src/platform/ios/Platform.mm
+        ios/src/platform/ios/Host.mm
+        ios/src/platform/ios/NowPlaying.mm)
     # miniaudio talks to AVAudioSession on iOS, so it must be compiled as Objective-C++.
-    set_source_files_properties(src/miniaudio.cpp PROPERTIES LANGUAGE OBJCXX)
+    set_source_files_properties("${CMAKE_SOURCE_DIR}/shared/src/miniaudio.cpp" PROPERTIES LANGUAGE OBJCXX)
 else()
     list(APPEND APP_SOURCES
-        src/platform/desktop/Platform.cpp
-        src/platform/desktop/Host.cpp
-        src/platform/desktop/NowPlaying.cpp)
+        ios/src/platform/desktop/Platform.cpp
+        desktop/src/Host.cpp
+        ios/src/platform/desktop/NowPlaying.cpp)
 endif()
 
 add_executable(crimmusic MACOSX_BUNDLE ${APP_SOURCES})
-target_include_directories(crimmusic PRIVATE include external external/stb "${CMAKE_BINARY_DIR}/taglib-headers")
+target_include_directories(crimmusic PRIVATE ios/include shared/include external ios/external ios/external/stb "${CMAKE_BINARY_DIR}/taglib-headers")
 target_link_libraries(crimmusic PRIVATE imgui tag SDL3::SDL3-static)
 # (the sound code has to be fast, also in a build without optimization)
-set_source_files_properties(src/stb_impl.cpp src/Sound.cpp src/Deck.cpp src/Player.cpp src/Analysis.cpp PROPERTIES COMPILE_OPTIONS "-O2")
+foreach(FILE stb_impl Sound Deck Player Analysis)
+    set_source_files_properties("${CMAKE_SOURCE_DIR}/shared/src/${FILE}.cpp" PROPERTIES COMPILE_OPTIONS "-O2")
+endforeach()
 
 if(IOS)
     set_target_properties(crimmusic PROPERTIES
@@ -129,6 +112,17 @@ else()
     set(ASSET_DEST "$<TARGET_FILE_DIR:crimmusic>/assets")
 endif()
 
-# Fonts go next to the program (desktop) or inside the .app (iOS).
+# Only the fonts the phone app uses go next to the program (desktop) or inside
+# the .app (iOS), so the download stays small.
+set(FONTS "${CMAKE_SOURCE_DIR}/assets/fonts")
 add_custom_command(TARGET crimmusic POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_SOURCE_DIR}/assets/fonts" "${ASSET_DEST}/fonts")
+    COMMAND ${CMAKE_COMMAND} -E make_directory "${ASSET_DEST}/fonts"
+    COMMAND ${CMAKE_COMMAND} -E copy
+        "${FONTS}/static/Inter_18pt-Regular.ttf"
+        "${FONTS}/static/Inter_18pt-SemiBold.ttf"
+        "${FONTS}/static/Inter_18pt-Bold.ttf"
+        "${FONTS}/OFL.txt"
+        "${FONTS}/NotoSansMath-Regular.ttf"
+        "${FONTS}/NotoSansMath-OFL.txt"
+        "${ASSET_DEST}/fonts"
+    VERBATIM)
