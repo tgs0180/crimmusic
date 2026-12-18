@@ -210,61 +210,16 @@ void Lyrics::worker() {
         }
 
         std::string lrc;
-        Outcome outcome;
-        if (lyricsToolAvailable()) {
-            outcome = runLyricsTool(request, lrc);
-        }
-        else {
-            outcome = fetch(request, lrc);
-            std::error_code error;
-            if (outcome == Outcome::Found && !std::filesystem::exists(lrcPath(request.song), error)) {
-                std::ofstream out(lrcPath(request.song));
-                if (out) out << lrc;
-            }
+        Outcome outcome = fetch(request, lrc);
+        std::error_code error;
+        if (outcome == Outcome::Found && !std::filesystem::exists(lrcPath(request.song), error)) {
+            std::ofstream out(lrcPath(request.song));
+            if (out) out << lrc;
         }
 
         std::lock_guard<std::mutex> lock(mutex);
         done.push_back(Result{request.song, outcome, std::move(lrc)});
     }
-}
-
-bool Lyrics::lyricsToolAvailable() {
-    std::error_code error;
-    return std::filesystem::exists("tools/lyrics/make_lrc.py", error) && std::filesystem::exists("tools/lyrics/run.sh", error);
-}
-
-Lyrics::Outcome Lyrics::runLyricsTool(const Request& request, std::string& lrc) {
-    std::string song = request.song.string();
-    const char* argv[] = { "sh", "tools/lyrics/run.sh", "tools/lyrics/make_lrc.py", song.c_str(),
-                           "--artist", request.artist.c_str(), "--title", request.title.c_str(), nullptr };
-    SDL_Process* process = SDL_CreateProcess(argv, false);
-    if (process == nullptr) return Outcome::Failed;
-
-    int exitCode = -1;
-    while (!SDL_WaitProcess(process, false, &exitCode)) {
-        bool quitting;
-        {
-            std::lock_guard<std::mutex> lock(mutex);
-            quitting = stopping;
-        }
-        if (quitting) {
-            SDL_KillProcess(process, true);
-            SDL_WaitProcess(process, true, &exitCode);
-            SDL_DestroyProcess(process);
-            return Outcome::Failed;
-        }
-        SDL_Delay(100);
-    }
-    SDL_DestroyProcess(process);
-
-    if (exitCode == 2) return Outcome::NotFound;
-    if (exitCode != 0) return Outcome::Failed;
-    std::ifstream file(lrcPath(request.song));
-    if (!file) return Outcome::Failed;
-    std::stringstream contents;
-    contents << file.rdbuf();
-    lrc = contents.str();
-    return Outcome::Found;
 }
 
 int Lyrics::runCurl(const std::vector<std::string>& args, std::string& body) {

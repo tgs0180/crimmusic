@@ -49,7 +49,6 @@ class UI {
         bool showSoundCloud{false};
         char soundCloudQuery[128] = "";
         int searchSource{0};
-        bool iconButton(const char* iconName, bool active = false, float size = 0.0f);
 
         std::mutex folderMutex;
         std::string chosenFolder;
@@ -57,12 +56,7 @@ class UI {
         CoverCache covers{160};
         CoverCache bigCovers{512};
         IconSet icons;
-        void drawPlayPause(Player& player, float iconSize = 0.0f);
-        void drawRepeat(Library& lib, float iconSize = 0.0f);
-        void drawShuffle(Library& lib, float iconSize = 0.0f);
-        void drawQueue(Player& player, Library& lib, float iconSize = 0.0f);
         void drawVolume(Player& player, float width);
-        void drawTimeSlider(Player& player, float width);
         void drawLyrics(Player& player, Library& library, float x, float y, float width, float height);
 
         Lyrics lyrics;
@@ -103,13 +97,20 @@ class UI {
         void drawNpCover(Area a, const Track& track);
         void drawNpTitle(Area a, const Track& track);
         void drawNpControls(Area a, Player& player, Library& library);
-        void drawNpProgress(Area a, Player& player);
+        void drawNpProgress(Area a, Player& player, bool timesBeside = false);
         void drawNpLyrics(Area a, Player& player, const Track& track);
         void drawNpBottomBar(Area a, Player& player, Library& library);
         bool npIcon(const char* id, const char* icon, float cx, float cy, float size, unsigned int tint);
         void drawQueuePopup(Player& player, Library& lib);
         float npLyricScroll{0.0f};
         std::filesystem::path npLyricSong;
+
+        // the library screen (grid of covers)
+        void drawLibTopBar(Area a, Library& library);
+        void drawLibGrid(Player& player, Library& library);
+        void drawLibTile(Area a, std::size_t index, Player& player, Library& library);
+        void drawLibPlayerBar(Area a, Player& player, Library& library);
+        void drawVolumeBar(Area a, Player& player);
 
         void layoutPortrait(Area full, const Track& track, Player& player, Library& library);
         void layoutDesktop(Area full, const Track& track, Player& player, Library& library);

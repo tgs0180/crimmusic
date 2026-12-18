@@ -45,8 +45,6 @@ class Lyrics {
 
         void worker();
         Outcome fetch(const Request& request, std::string& lrc);
-        Outcome runLyricsTool(const Request& request, std::string& lrc);
-        static bool lyricsToolAvailable();
         static int runCurl(const std::vector<std::string>& args, std::string& body);
         static std::filesystem::path lrcPath(const std::filesystem::path& song);
         void store(const std::filesystem::path& song, const std::string& lrc);
