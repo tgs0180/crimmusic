@@ -1,6 +1,7 @@
 # xmake
 .xmake/
 build/
+build-*/
 compile_commands.json
 
 # editor
@@ -8,3 +9,7 @@ compile_commands.json
 
 # python
 __pycache__/
+
+# iPhone app
+*.ipa
+Payload/
