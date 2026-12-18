@@ -17,7 +17,7 @@
 // and as soon as the player moves on to another song the file is deleted.
 // Downloading a song you just previewed copies the preview instead.
 //
-// This file is the same in desktop crimmusic and crimmusic-ios.
+// Used by both apps: the desktop one and the iPhone one.
 #include <cstddef>
 #include <filesystem>
 #include <functional>

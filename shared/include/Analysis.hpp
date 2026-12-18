@@ -3,7 +3,7 @@
 // shape of the waveform, silence at the start and end, and the beat. Used for
 // the seek bar, "skip silence" and beat-matched transitions.
 //
-// This file is the same in desktop crimmusic and crimmusic-ios.
+// Used by both apps: the desktop one and the iPhone one.
 #include <condition_variable>
 #include <deque>
 #include <filesystem>

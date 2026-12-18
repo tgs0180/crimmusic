@@ -1,7 +1,7 @@
 #pragma once
 // Finds songs by a piece of their lyrics. Reads the .lrc files next to the
 // songs in the background.
-// This file is the same in desktop crimmusic and crimmusic-ios.
+// Used by both apps: the desktop one and the iPhone one.
 #include <filesystem>
 #include <map>
 #include <mutex>

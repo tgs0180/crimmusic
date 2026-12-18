@@ -7,7 +7,7 @@
 // phone and remove another on the PC and both survive. Songs are remembered by
 // file name, like in Stats and Sync.
 //
-// This file is the same in desktop crimmusic and crimmusic-ios.
+// Used by both apps: the desktop one and the iPhone one.
 #include <filesystem>
 #include <map>
 #include <nlohmann/json_fwd.hpp>

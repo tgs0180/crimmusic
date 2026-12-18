@@ -4,7 +4,7 @@
 // side, on the phone it covers the whole screen. It works with a mouse and
 // with a finger.
 //
-// This file is the same in desktop crimmusic and crimmusic-ios.
+// Used by both apps: the desktop one and the iPhone one.
 #include <array>
 #include <cstddef>
 #include <filesystem>

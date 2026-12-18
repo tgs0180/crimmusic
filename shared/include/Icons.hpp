@@ -3,7 +3,7 @@
 #include <cmath>
 #include "imgui.h"
 
-// This file is the same in desktop crimmusic and crimmusic-ios.
+// Used by both apps: the desktop one and the iPhone one.
 // Vector icons, so they stay sharp on a 3x iPhone screen. Coordinates are on a
 // 24x24 grid (like the Lucide icon set the desktop app uses), scaled to `size`.
 namespace icon {

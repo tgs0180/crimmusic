@@ -1,6 +1,6 @@
 #pragma once
 // Colours and small drawing helpers for everything both apps draw themselves.
-// This file is the same in desktop crimmusic and crimmusic-ios.
+// Used by both apps: the desktop one and the iPhone one.
 #include <algorithm>
 #include <cfloat>
 #include <cmath>

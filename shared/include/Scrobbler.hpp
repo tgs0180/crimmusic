@@ -5,7 +5,7 @@
 // internet the plays wait in a file and are sent later. It does nothing until
 // you fill in your token (listenbrainz.org > Settings > User token).
 //
-// This file is the same in desktop crimmusic and crimmusic-ios.
+// Used by both apps: the desktop one and the iPhone one.
 #include <condition_variable>
 #include <deque>
 #include <filesystem>

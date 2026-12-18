@@ -1,6 +1,6 @@
 #pragma once
 // Streaks, the daily goal and achievements, with their little animations.
-// This file is the same in desktop crimmusic and crimmusic-ios.
+// Used by both apps: the desktop one and the iPhone one.
 #include <deque>
 #include <string>
 #include <vector>

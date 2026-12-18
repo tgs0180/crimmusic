@@ -5,7 +5,7 @@
 //   MP3 file -> resampler (speed that also changes the pitch)
 //            -> stretcher (speed that keeps the pitch)  -> fades -> out
 //
-// This file is the same in desktop crimmusic and crimmusic-ios.
+// Used by both apps: the desktop one and the iPhone one.
 #include <cstdint>
 #include <filesystem>
 #include <vector>

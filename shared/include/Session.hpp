@@ -4,7 +4,7 @@
 // and continuing where you left off. The main loop calls tick() every time
 // around; the screens read and change what's in here.
 //
-// This file is the same in desktop crimmusic and crimmusic-ios.
+// Used by both apps: the desktop one and the iPhone one.
 #include <chrono>
 #include <filesystem>
 #include <map>

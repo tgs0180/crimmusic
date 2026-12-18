@@ -9,7 +9,7 @@
 // replaces its *own* file on the other side, syncing twice never counts
 // anything twice.
 //
-// This file is the same in desktop crimmusic and crimmusic-ios.
+// Used by both apps: the desktop one and the iPhone one.
 #include <array>
 #include <chrono>
 #include <filesystem>

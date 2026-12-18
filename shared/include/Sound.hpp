@@ -5,7 +5,7 @@
 //  - SoundSettings: the knobs. Can be saved as JSON (presets, per song...).
 //  - Effects: applies them to the audio. The Player runs all audio through it.
 //
-// This file is the same in desktop crimmusic and crimmusic-ios.
+// Used by both apps: the desktop one and the iPhone one.
 #include <array>
 #include <nlohmann/json_fwd.hpp>
 #include <string>

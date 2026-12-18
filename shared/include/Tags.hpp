@@ -1,6 +1,6 @@
 #pragma once
 // Changes the title, artist, album and cover inside an MP3 file.
-// This file is the same in desktop crimmusic and crimmusic-ios.
+// Used by both apps: the desktop one and the iPhone one.
 #include <filesystem>
 #include <string>
 

@@ -1,8 +1,8 @@
 #pragma once
 // Things the shared code needs from the system, which work differently on a PC
 // and on an iPhone.
-//   PC:     src/Host.cpp (in crimmusic-ios: src/platform/desktop/Host.cpp)
-//   iPhone: src/platform/ios/Host.mm
+//   PC:     desktop/src/Host.cpp
+//   iPhone: ios/src/platform/ios/Host.mm
 #include <filesystem>
 #include <string>
 #include <vector>

@@ -1,14 +1,21 @@
 # Builds the iPhone app on a Mac in the cloud and publishes crimmusic.ipa.
-# Runs on every push to main, or by hand from the Actions tab ("Run workflow").
+# Runs on a push to main that changes the iPhone app, or by hand from the Actions tab ("Run workflow").
 name: Build iOS app
 
 on:
   push:
     branches: [main]
+    paths:   # a change to only the desktop app doesn't need a new iPhone build
+      - "shared/**"
+      - "ios/**"
+      - "external/**"
+      - "assets/**"
+      - "CMakeLists.txt"
+      - ".github/workflows/ios.yml"
   workflow_dispatch:
 
 permissions:
-  contents: write   # needed to upload the .ipa to the "latest" release
+  contents: write   # needed to upload the .ipa to the "ios-latest" release
 
 jobs:
   build:
@@ -47,11 +54,11 @@ jobs:
           name: crimmusic-ipa
           path: crimmusic.ipa
 
-      - name: Put the .ipa on the "latest" release (easy to download on the phone)
+      - name: Put the .ipa on the "ios-latest" release (easy to download on the phone)
         if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release view latest >/dev/null 2>&1 || \
-            gh release create latest --title "Latest build" --notes "Built automatically from main. Install with SideStore." --prerelease
-          gh release upload latest crimmusic.ipa --clobber
+          gh release view ios-latest >/dev/null 2>&1 || \
+            gh release create ios-latest --title "Latest iPhone build" --notes "Built automatically from main. Install with SideStore." --prerelease
+          gh release upload ios-latest crimmusic.ipa --clobber

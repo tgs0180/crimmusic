@@ -1,7 +1,7 @@
 #pragma once
 // Lock-screen / Control Center controls and "Now Playing" info.
-// iPhone:  src/platform/ios/NowPlaying.mm (MPNowPlayingInfoCenter + MPRemoteCommandCenter)
-// Desktop: src/platform/desktop/NowPlaying.cpp (does nothing)
+// iPhone:  ios/src/platform/ios/NowPlaying.mm (MPNowPlayingInfoCenter + MPRemoteCommandCenter)
+// Desktop: ios/src/platform/desktop/NowPlaying.cpp (does nothing)
 #include <filesystem>
 #include <memory>
 

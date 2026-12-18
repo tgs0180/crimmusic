@@ -1,7 +1,7 @@
 #pragma once
 // Pictures to share: the yearly Wrapped cards and lyrics. The same code draws
 // them on screen (moving) and into a PNG (big and still).
-// This file is the same in desktop crimmusic and crimmusic-ios.
+// Used by both apps: the desktop one and the iPhone one.
 #include <filesystem>
 #include <functional>
 #include <memory>

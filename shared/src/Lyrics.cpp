@@ -1,11 +1,13 @@
 #include "Lyrics.hpp"
+#include "Host.hpp"
 #include "StringUtils.hpp"
-#include "Platform.hpp"
 #include <nlohmann/json.hpp>
 #include <algorithm>
 #include <exception>
 #include <fstream>
 #include <sstream>
+#include <utility>
+#include <vector>
 
 static std::string trim(const std::string& text) {
     std::size_t start = text.find_first_not_of(" \t\r\n");
@@ -222,6 +224,30 @@ void Lyrics::worker() {
     }
 }
 
+// Text that is safe to put in a web address ("A & B" -> "A%20%26%20B").
+static std::string urlEncode(const std::string& text) {
+    static const char* hex = "0123456789ABCDEF";
+    std::string out;
+    for (unsigned char c : text) {
+        bool plain = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_' || c == '.' || c == '~';
+        if (plain) out += static_cast<char>(c);
+        else {
+            out += '%';
+            out += hex[c >> 4];
+            out += hex[c & 15];
+        }
+    }
+    return out;
+}
+
+static int get(const std::string& url, const std::vector<std::pair<std::string, std::string>>& query, std::string& body) {
+    std::string address = url;
+    for (std::size_t i = 0; i < query.size(); i++) {
+        address += (i == 0 ? "?" : "&") + query[i].first + "=" + urlEncode(query[i].second);
+    }
+    return host::request("GET", address, {}, "", body, 8);
+}
+
 Lyrics::Outcome Lyrics::fetch(const Request& request, std::string& lrc) {
     std::string cleaned = cleanTitle(request.title, request.artist);
     std::vector<std::string> titles = { request.title };
@@ -234,7 +260,7 @@ Lyrics::Outcome Lyrics::fetch(const Request& request, std::string& lrc) {
             if (stopping) return Outcome::Failed;
         }
         std::string body;
-        int status = platform::httpGet("https://lrclib.net/api/get",
+        int status = get("https://lrclib.net/api/get",
                                        { {"artist_name", request.artist}, {"track_name", title} }, body);
         if (status == 404) continue;
         if (status != 200) {
@@ -255,7 +281,7 @@ Lyrics::Outcome Lyrics::fetch(const Request& request, std::string& lrc) {
     }
     std::string body;
     std::string wantedTitle = cleaned.empty() ? request.title : cleaned;
-    int status = platform::httpGet("https://lrclib.net/api/search", { {"q", request.artist + " " + wantedTitle} }, body);
+    int status = get("https://lrclib.net/api/search", { {"q", request.artist + " " + wantedTitle} }, body);
     if (status != 200) return Outcome::Failed;
     try {
         nlohmann::json results = nlohmann::json::parse(body);

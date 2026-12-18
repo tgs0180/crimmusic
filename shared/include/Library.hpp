@@ -2,7 +2,7 @@
 // All songs in the music folder, plus the queue: the list of songs that's being
 // played and the place in it.
 //
-// This file is the same in desktop crimmusic and crimmusic-ios.
+// Used by both apps: the desktop one and the iPhone one.
 #include <cstddef>
 #include <filesystem>
 #include <random>

@@ -3,7 +3,7 @@
 // ahead of time (so transitions are exact to the sample, also when the window
 // is hidden), and the sound card takes it from there.
 //
-// This file is the same in desktop crimmusic and crimmusic-ios.
+// Used by both apps: the desktop one and the iPhone one.
 #include <atomic>
 #include <cstddef>
 #include <filesystem>

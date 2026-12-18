@@ -1,7 +1,7 @@
 #pragma once
 // Everything that works differently on iPhone and on the desktop test build.
-// iPhone:  src/platform/ios/Platform.mm      (Objective-C++)
-// Desktop: src/platform/desktop/Platform.cpp
+// iPhone:  ios/src/platform/ios/Platform.mm      (Objective-C++)
+// Desktop: ios/src/platform/desktop/Platform.cpp
 #include <filesystem>
 #include <string>
 #include <utility>
