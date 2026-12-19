@@ -11,13 +11,14 @@
 //  - listening stats (see Stats.hpp) are swapped: this phone's own stats go to
 //    the PC, and the PC's (and other devices') stats come back
 //
-//  - playlists, likes and sound presets (see Collection.hpp) are swapped too.
+//  - playlists, likes, sound presets and changed titles, artists and albums
+//    (see Collection.hpp) are swapped too.
 //    The PC's copy lands in sync/pc.json, and Session merges it
 //
 // A song you deleted on one side isn't copied back to it.
 //
-// Songs are matched by file name. Nothing that already exists on either side
-// is ever replaced. Like Online, the work happens on a background thread and
+// Songs are matched by file name. A song or lyrics file that already exists on
+// either side is never replaced; Session only changes the names inside it. Like Online, the work happens on a background thread and
 // the UI reads a snapshot.
 #include <filesystem>
 #include <mutex>

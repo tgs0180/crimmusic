@@ -445,6 +445,7 @@ void Panels::draw(Env& e, const Rect& screen, float insetTop, float insetBottom)
     env = &e;
     f = e.fonts;
     celebrations.check(e.session);
+    if (std::string news = e.session.takeNews(); !news.empty()) toast(news);
 
     float dt = std::min(ImGui::GetIO().DeltaTime, 0.05f);
     slide = std::clamp(slide + (opened ? dt : -dt) / 0.22f, 0.0f, 1.0f);
@@ -1103,7 +1104,7 @@ void Panels::pageEdit(const std::string& file) {
         if (!problem.empty()) { toast(problem); return; }
         env->covers.forget(track.file);
         env->bigCovers.forget(track.file);
-        env->session.songEdited(library);
+        env->session.songEdited(library, env->stats, file, titleText, artistText, albumText);
         toast("Saved");
         back();
     }

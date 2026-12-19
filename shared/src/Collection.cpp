@@ -36,6 +36,8 @@ json Collection::toJson() const {
     out["presets"] = sounds(presets);
     out["songSound"] = sounds(songSound);
     out["artistSound"] = sounds(artistSound);
+    out["songTags"] = json::object();
+    for (const auto& [song, t] : songTags) out["songTags"][song] = { {"title", t.title}, {"artist", t.artist}, {"album", t.album}, {"at", t.at} };
     return out;
 }
 
@@ -66,6 +68,10 @@ Collection Collection::fromJson(const json& in) {
     sounds("presets", c.presets);
     sounds("songSound", c.songSound);
     sounds("artistSound", c.artistSound);
+    json changedTags = in.value("songTags", json::object());
+    for (const auto& [song, j] : changedTags.items()) {
+        c.songTags[song] = SavedTags{ j.value("title", ""), j.value("artist", ""), j.value("album", ""), j.value("at", 0LL) };
+    }
     return c;
 }
 
@@ -234,6 +240,13 @@ const SoundSettings* Collection::sound(const std::map<std::string, SavedSound>& 
     return it == where.end() || it->second.deleted ? nullptr : &it->second.sound;
 }
 
+long long Collection::setTags(const std::string& song, const std::string& title, const std::string& artist, const std::string& album) {
+    long long at = now();
+    songTags[song] = SavedTags{ title, artist, album, at };
+    touch();
+    return at;
+}
+
 void Collection::noteDeleted(const std::string& song) {
     gone[song] = now();
     touch();
@@ -297,6 +310,7 @@ void Collection::merge(const Collection& other) {
     sounds(presets, other.presets);
     sounds(songSound, other.songSound);
     sounds(artistSound, other.artistSound);
+    for (const auto& [song, t] : other.songTags) if (t.at > songTags[song].at) songTags[song] = t;
     // (deletedSongs stays per device: deleting on the phone doesn't delete on the PC)
     if (toJson() != before) touch();
 }
@@ -315,6 +329,7 @@ void Collection::restore(const Collection& backup) {
     sounds(presets, backup.presets);
     sounds(songSound, backup.songSound);
     sounds(artistSound, backup.artistSound);
+    for (const auto& [song, t] : backup.songTags) if (t.at > songTags[song].at) songTags[song] = t;
     if (backup.seeded) seeded = true;
     touch();
 }

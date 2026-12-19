@@ -10,6 +10,7 @@
 #include <map>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 #include "Analysis.hpp"
 #include "Collection.hpp"
@@ -84,8 +85,10 @@ class Session {
 
         // Deletes a song (moves it to the trash). Plays the next one if it was on.
         bool deleteSong(Player& player, Library& library, std::size_t index);
-        // After the tags of a song were changed.
-        void songEdited(Library& library);
+        // After you changed the tags of a song: the other devices get them too.
+        void songEdited(Library& library, Stats& stats, const std::string& song, const std::string& title, const std::string& artist, const std::string& album);
+        // Something to tell you, like "Updated 3 songs", or "".
+        std::string takeNews() { return std::exchange(news, ""); }
 
         // --- backup: one file with playlists, sound, stats and options
         std::filesystem::path makeBackup(Stats& stats);
@@ -105,6 +108,7 @@ class Session {
         void loadState();
         void saveState();
         void readSyncedCollections();
+        void applySyncedTags(Library& library, Stats& stats);
         void pauseForSleep(Player& player);
 
         std::filesystem::path home;
@@ -124,6 +128,13 @@ class Session {
         bool soundApplied = false;
         int seenLibrary = -1;
         int seenCollection = 0;
+
+        std::map<std::string, long long> tagsDone; // per song: which change is in the file already
+        std::vector<std::string> tagsToDo;
+        int tagsCollection = 0, tagsLibrary = -1;
+        int tagsWritten = 0;
+        std::string news;
+
         std::map<std::string, std::filesystem::file_time_type> synced;
 
         StatsSummary summary;

@@ -1,6 +1,7 @@
 #pragma once
-// Your playlists, sound presets and per-song sound: everything that is synced
-// between the PC and the phone besides the songs themselves.
+// Your playlists, sound presets, per-song sound and changed song names:
+// everything that is synced between the PC and the phone besides the songs
+// themselves.
 //
 // Every change remembers *when* it was made. Merging two devices' collections
 // takes the newest change of each single thing, so you can add a song on the
@@ -35,6 +36,13 @@ struct SavedSound {
     bool deleted = false;
 };
 
+// A title, artist and album you changed. Session puts them in the MP3 file on
+// every device.
+struct SavedTags {
+    std::string title, artist, album;
+    long long at = 0;
+};
+
 class Collection {
     public:
         static constexpr const char* likesId = "likes";
@@ -65,6 +73,10 @@ class Collection {
         void dropSound(std::map<std::string, SavedSound>& where, const std::string& key);
         static const SoundSettings* sound(const std::map<std::string, SavedSound>& where, const std::string& key);
 
+        // --- changed titles, artists and albums, by file name
+        long long setTags(const std::string& song, const std::string& title, const std::string& artist, const std::string& album); // returns when
+        const std::map<std::string, SavedTags>& tags() const { return songTags; }
+
         // --- songs deleted on this device, so a sync doesn't bring them back
         void noteDeleted(const std::string& song);
         void noteExists(const std::string& song);
@@ -83,6 +95,7 @@ class Collection {
         std::filesystem::path file;
         std::map<std::string, Playlist> lists;
         std::map<std::string, long long> gone;
+        std::map<std::string, SavedTags> songTags;
         bool seeded = false;
         bool dirty = false;
         int version = 1;

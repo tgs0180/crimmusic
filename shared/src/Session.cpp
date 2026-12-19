@@ -2,6 +2,7 @@
 #include "Host.hpp"
 #include "Recommend.hpp"
 #include "StringUtils.hpp"
+#include "Tags.hpp"
 #include <algorithm>
 #include <cmath>
 #include <fstream>
@@ -84,6 +85,7 @@ void Session::loadState() {
         savedPosition = q.value("position", 0.0f);
         savedPlaying = q.value("playing", false);
         recentNames = j.value("recent", std::vector<std::string>{});
+        tagsDone = j.value("tagsDone", std::map<std::string, long long>{});
     }
     catch (const std::exception&) {
         // something strange in the file: use what was read so far
@@ -92,7 +94,7 @@ void Session::loadState() {
 
 void Session::saveState() {
     json j = { {"options", optionsToJson(options)}, {"seenAwards", seenAwards}, {"awardsStarted", awardsStarted}, {"goalSeenDay", goalSeenDay},
-               {"recent", recentNames},
+               {"recent", recentNames}, {"tagsDone", tagsDone},
                {"queue", { {"current", savedQueue.current}, {"listName", savedQueue.listName}, {"list", savedQueue.list}, {"order", savedQueue.order},
                            {"place", savedQueue.place}, {"repeat", static_cast<int>(savedQueue.repeat)}, {"shuffle", savedQueue.shuffle},
                            {"position", savedPosition}, {"playing", savedPlaying} }} };
@@ -220,6 +222,7 @@ void Session::tick(Player& player, Library& library, Stats& stats) {
     }
     if (lastNumbers.time_since_epoch().count() == 0 || secondsSince(lastNumbers) > 30.0f) refreshNumbers(stats);
     if (secondsSince(lastSave) > (player.isPlaying() ? 10.0f : 60.0f) || (optionsDirty && secondsSince(lastSave) > 1.0f)) save(player, library);
+    applySyncedTags(library, stats);
 }
 
 void Session::pauseForSleep(Player& player) {
@@ -500,8 +503,56 @@ bool Session::deleteSong(Player& player, Library& library, std::size_t index) {
     return true;
 }
 
-void Session::songEdited(Library& library) {
+// What the library shows for a song whose tags are these (see readTrack).
+static std::string shownTitle(const std::string& title, const std::string& song) {
+    return title.empty() ? std::filesystem::path(song).stem().string() : title;
+}
+static std::string shownArtist(const std::string& artist) { return artist.empty() ? "Unknown" : artist; }
+
+void Session::songEdited(Library& library, Stats& stats, const std::string& song, const std::string& title, const std::string& artist, const std::string& album) {
+    tagsDone[song] = collection.setTags(song, title, artist, album);
+    stats.renamed(song, shownTitle(title, song), shownArtist(artist));
+    optionsChanged(); // (so tagsDone is saved soon)
     library.rescan();
+}
+
+// Titles, artists and albums that were changed on another device: put them in
+// the files here too. Each change is done once, so a file you change later with
+// another program stays that way. One song at a time, so the screen never freezes.
+void Session::applySyncedTags(Library& library, Stats& stats) {
+    bool changed = collection.changedSince(tagsCollection);
+    if (changed || tagsLibrary != library.version()) {
+        tagsLibrary = library.version();
+        tagsToDo.clear();
+        for (const auto& [song, t] : collection.tags()) {
+            auto done = tagsDone.find(song);
+            if (done == tagsDone.end() || t.at > done->second) tagsToDo.push_back(song);
+        }
+    }
+    while (!tagsToDo.empty()) {
+        std::string song = tagsToDo.back();
+        tagsToDo.pop_back();
+        std::size_t index = library.find(song);
+        if (index >= library.size()) continue; // not on this device (yet)
+        const SavedTags& t = collection.tags().at(song);
+        const Track& track = library.song(index);
+        std::string title = shownTitle(t.title, song), artist = shownArtist(t.artist);
+        bool same = track.title == title && track.artist == artist && track.album == t.album;
+        if (!same && !writeTags(track.file, TagEdit{ t.title, t.artist, t.album, {} }).empty()) continue; // tried again next time
+        tagsDone[song] = t.at;
+        stats.renamed(song, title, artist);
+        optionsChanged();
+        if (!same) {
+            tagsWritten++;
+            break;
+        }
+    }
+    if (tagsToDo.empty() && tagsWritten > 0) {
+        news = tagsWritten == 1 ? "Updated the name of 1 song" : "Updated the names of " + std::to_string(tagsWritten) + " songs";
+        tagsWritten = 0;
+        library.rescan();
+        refreshNumbers(stats);
+    }
 }
 
 // Playlists and presets that came in with a sync are saved in the "sync"

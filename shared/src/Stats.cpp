@@ -290,6 +290,20 @@ void Stats::update(bool playing, const std::filesystem::path& song, float length
     if (dirty && tick - lastSave > std::chrono::seconds(20)) save();
 }
 
+void Stats::renamed(const std::string& song, const std::string& title, const std::string& artist) {
+    if (!ready) return;
+    auto it = data.songs.find(song);
+    if (it != data.songs.end() && (it->second.title != title || it->second.artist != artist)) {
+        it->second.title = title;
+        it->second.artist = artist;
+        dirty = true;
+    }
+    if (playFile.filename() == song) {
+        playTitle = title;
+        playArtist = artist;
+    }
+}
+
 void Stats::save() {
     if (!ready) return;
     saveStats(ownFile(), data);

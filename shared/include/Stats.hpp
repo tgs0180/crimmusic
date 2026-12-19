@@ -138,6 +138,9 @@ class Stats {
         // Call when a song reaches its end (before the next one starts).
         void songEnded();
 
+        // A song got another title or artist: count it under the new one right away.
+        void renamed(const std::string& song, const std::string& title, const std::string& artist);
+
         void save();
 
         // Adds this device's stats and every synced copy together.
