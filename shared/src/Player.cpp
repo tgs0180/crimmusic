@@ -127,7 +127,8 @@ void Player::startNext() {
         old->fadeOut(seconds);
         if (nextPlan.tempo != 1.0) main->matchTempo(nextPlan.tempo, seconds, 8.0);
         if (nextPlan.swapBass) {
-            main->bassTo(-24.0f, 0.0, 0.0);
+            main->bassFrom(-24.0f);
+            main->bassTo(0.0f, seconds * 0.15, seconds * 0.45); // the bass moves from the old song to this one
             old->bassTo(-24.0f, seconds * 0.15, seconds * 0.45);
         }
         leaving.push_back(std::move(old));

@@ -80,19 +80,44 @@ Deck::~Deck() {
 }
 
 bool Deck::open(const std::filesystem::path& file) {
-    ma_decoder_config config = ma_decoder_config_init(ma_format_f32, 2, audioRate);
-    config.seekPointCount = 200; // jump quickly to any place in an MP3
+    auto start = [&](ma_uint32 rate) {
+        ma_decoder_config config = ma_decoder_config_init(ma_format_f32, 2, rate);
+        config.seekPointCount = 200; // jump quickly to any place in an MP3
 #ifdef _WIN32
-    if (ma_decoder_init_file_w(file.c_str(), &config, &decoder) != MA_SUCCESS) return false;
+        ready = ma_decoder_init_file_w(file.c_str(), &config, &decoder) == MA_SUCCESS;
 #else
-    if (ma_decoder_init_file(file.c_str(), &config, &decoder) != MA_SUCCESS) return false;
+        ready = ma_decoder_init_file(file.c_str(), &config, &decoder) == MA_SUCCESS;
 #endif
-    ready = true;
+        return ready;
+    };
+    if (!start(0)) return false; // 0 = the rate of the file itself
+    if (decoder.outputSampleRate != audioRate && !converter.set(static_cast<int>(decoder.outputSampleRate), audioRate)) {
+        // A very unusual rate: miniaudio can convert everything, only less nicely.
+        ma_decoder_uninit(&decoder);
+        if (!start(audioRate)) return false;
+    }
     path = file;
     ma_uint64 frames = 0;
     ma_decoder_get_length_in_pcm_frames(&decoder, &frames);
-    total = frames;
+    total = converter.used() ? static_cast<std::uint64_t>(converter.converted(static_cast<std::int64_t>(frames))) : frames;
     return true;
+}
+
+int Deck::decode(float* stereo, int frames) {
+    ma_uint64 got = 0;
+    if (!converter.used()) {
+        ma_decoder_read_pcm_frames(&decoder, stereo, static_cast<ma_uint64>(frames), &got);
+        return static_cast<int>(got);
+    }
+    int made = 0;
+    while (true) {
+        made += converter.pull(stereo + made * 2, frames - made);
+        if (made == frames || converter.finished()) return made;
+        float block[1024 * 2];
+        ma_decoder_read_pcm_frames(&decoder, block, 1024, &got);
+        converter.push(block, static_cast<int>(got));
+        if (got < 1024) converter.finish();
+    }
 }
 
 bool Deck::fill(int frames) {
@@ -104,10 +129,9 @@ bool Deck::fill(int frames) {
         const int chunk = 2048;
         std::size_t old = raw.size();
         raw.resize(old + chunk * 2);
-        ma_uint64 got = 0;
-        ma_decoder_read_pcm_frames(&decoder, raw.data() + old, chunk, &got);
+        int got = decode(raw.data() + old, chunk);
         raw.resize(old + static_cast<std::size_t>(got) * 2);
-        readAt += got;
+        readAt += static_cast<std::uint64_t>(got);
         if (got < chunk) sourceEnded = true;
     }
     return static_cast<int>(raw.size() / 2 - rawAt) >= frames;
@@ -218,7 +242,7 @@ void Deck::shape(float* stereo, int frames) {
 void Deck::seek(double seconds) {
     auto frame = static_cast<ma_uint64>(std::max(0.0, seconds) * audioRate);
     if (total > 0) frame = std::min<ma_uint64>(frame, total);
-    ma_decoder_seek_to_pcm_frame(&decoder, frame);
+    ma_decoder_seek_to_pcm_frame(&decoder, converter.used() ? static_cast<ma_uint64>(converter.start(static_cast<std::int64_t>(frame))) : frame);
     readAt = frame;
     raw.clear();
     rawAt = 0;

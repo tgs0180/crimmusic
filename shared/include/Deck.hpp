@@ -2,13 +2,15 @@
 // One song being played, like one record player of a DJ. The Player has two or
 // more of them during a transition and mixes them together.
 //
-//   MP3 file -> resampler (speed that also changes the pitch)
+//   MP3 file -> converter (to 48000 samples per second)
+//            -> resampler (speed that also changes the pitch)
 //            -> stretcher (speed that keeps the pitch)  -> fades -> out
 //
 // Used by both apps: the desktop one and the iPhone one.
 #include <cstdint>
 #include <filesystem>
 #include <vector>
+#include "Converter.hpp"
 #include "Sound.hpp"
 #include "miniaudio.h"
 
@@ -65,15 +67,18 @@ class Deck {
         // For beat-matched transitions: an extra speed change on top of the
         // normal speed that slowly goes back to 1, and turning the bass down.
         void matchTempo(double factor, double holdSeconds, double backSeconds);
+        void bassFrom(float decibels) { bassNow = bassGoal = decibels; } // right away
         void bassTo(float decibels, double seconds, double waitSeconds);
 
     private:
+        int decode(float* stereo, int frames); // the next bit of the file, at audioRate
         bool fill(int frames);            // makes sure `raw` has this many frames left
         int resample(float* stereo, int frames, double ratio);
         void shape(float* stereo, int frames);
 
         std::filesystem::path path;
         ma_decoder decoder{};
+        Converter converter;              // only used if the file has another rate
         bool ready = false;
         bool sourceEnded = false;
         bool done = false;
