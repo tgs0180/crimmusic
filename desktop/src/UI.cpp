@@ -1608,11 +1608,15 @@ void UI::drawLibTile(Area a, std::size_t index, const std::string& lyric, Player
     // three dots in the corner of the cover: everything you can do with this song
     bool dotsHovered = false;
     ImVec2 dots(a.x + a.w - 22, a.y + 22);
-    if (hovered) {
-        ImGui::SetCursorScreenPos(ImVec2(dots.x - 16, dots.y - 16));
-        if (ImGui::InvisibleButton("##more", ImVec2(32, 32))) panels.openSong(track.file);
-        dotsHovered = ImGui::IsItemHovered();
+    // (always there, also when it isn't drawn: while you press it, the cover itself
+    // doesn't count as hovered, and a button that disappears never gets its click)
+    ImGui::SetCursorScreenPos(ImVec2(dots.x - 16, dots.y - 16));
+    if (ImGui::InvisibleButton("##more", ImVec2(32, 32))) {
+        panels.openSong(track.file);
+        clicked = false;
     }
+    dotsHovered = ImGui::IsItemHovered();
+    if (ImGui::IsItemActive()) hovered = true;
     ImGui::PopID();
     if (hovered) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
 
