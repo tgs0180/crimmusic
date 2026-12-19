@@ -1,4 +1,5 @@
 #include "Stats.hpp"
+#include "Artists.hpp"
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
@@ -350,6 +351,7 @@ StatsSummary Stats::summary() {
 
     // songs and artists
     std::map<std::string, StatsSummary::Entry> artists;
+    ArtistSpelling spelling;
     std::vector<StatsSummary::Entry> songList;
     for (const auto& [name, s] : songs) {
         if (s.seconds < 1.0) continue;
@@ -357,14 +359,20 @@ StatsSummary Stats::summary() {
         sum.fullPlays += s.fullPlays;
         sum.skips += s.skips;
         songList.push_back(StatsSummary::Entry{ s.title, s.artist, name, s.seconds, s.plays, s.fullPlays, s.skips, s.lastPlayed });
-        std::string artist = s.artist.empty() ? "Unknown artist" : s.artist;
-        StatsSummary::Entry& a = artists[artist];
-        a.name = artist;
-        a.seconds += s.seconds;
-        a.plays += s.plays;
-        a.fullPlays += s.fullPlays;
-        a.skips += s.skips;
+        // A song with a feature counts completely for everyone on it.
+        bool main = true;
+        for (const std::string& artist : artistsOf(s.artist.empty() ? "Unknown artist" : s.artist, s.title)) {
+            spelling.add(artist, main);
+            main = false;
+            StatsSummary::Entry& a = artists[ArtistSpelling::key(artist)];
+            a.name = artist;
+            a.seconds += s.seconds;
+            a.plays += s.plays;
+            a.fullPlays += s.fullPlays;
+            a.skips += s.skips;
+        }
     }
+    for (auto& [name, e] : artists) e.name = spelling.best(e.name);
     sum.songsHeard = static_cast<int>(songList.size());
     sum.artistsHeard = static_cast<int>(artists.size());
 
@@ -460,18 +468,27 @@ YearSummary Stats::year(int wanted) {
             e.plays += s.plays;
         }
     }
+    ArtistSpelling spelling;
     std::vector<StatsSummary::Entry> songList, artistList;
     for (auto& [name, e] : songs) {
         if (e.seconds < 1.0) continue;
         if (e.name.empty()) e.name = std::filesystem::path(name).stem().string();
         sum.plays += e.plays;
-        std::string artist = e.detail.empty() ? "Unknown artist" : e.detail;
-        artists[artist].name = artist;
-        artists[artist].seconds += e.seconds;
-        artists[artist].plays += e.plays;
+        bool main = true;
+        for (const std::string& artist : artistsOf(e.detail.empty() ? "Unknown artist" : e.detail, e.name)) {
+            spelling.add(artist, main);
+            main = false;
+            StatsSummary::Entry& a = artists[ArtistSpelling::key(artist)];
+            a.name = artist;
+            a.seconds += e.seconds;
+            a.plays += e.plays;
+        }
         songList.push_back(e);
     }
-    for (auto& [name, e] : artists) artistList.push_back(e);
+    for (auto& [name, e] : artists) {
+        e.name = spelling.best(e.name);
+        artistList.push_back(e);
+    }
     sum.songs = static_cast<int>(songList.size());
     sum.artists = static_cast<int>(artistList.size());
     std::sort(songList.begin(), songList.end(), [](const auto& a, const auto& b) { return a.plays != b.plays ? a.plays > b.plays : a.seconds > b.seconds; });

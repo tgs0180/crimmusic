@@ -1,4 +1,5 @@
 #include "Library.hpp"
+#include "Artists.hpp"
 #include <algorithm>
 #include <cstddef>
 #include <map>
@@ -25,6 +26,7 @@ static Track readTrack(const std::filesystem::path& file) {
     }
     if (track.title.empty()) track.title = file.stem().string();
     if (track.artist.empty()) track.artist = "Unknown";
+    track.artists = artistsOf(track.artist, track.title);
     struct stat info{};
     if (stat(file.c_str(), &info) == 0) track.added = static_cast<long long>(info.st_mtime);
     return track;

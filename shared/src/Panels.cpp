@@ -1,4 +1,5 @@
 #include "Panels.hpp"
+#include "Artists.hpp"
 #include "CoverCache.hpp"
 #include "Host.hpp"
 #include "Icons.hpp"
@@ -909,23 +910,34 @@ void Panels::pageAuto(const std::string& which) {
 
 // ------------------------------------------------------------------ artists and albums
 void Panels::pageGroups(bool artists) {
-    struct Group { std::string name; std::vector<std::size_t> songs; };
+    struct Group { std::string name; std::vector<std::size_t> songs; std::size_t cover = 0; bool own = false; };
     std::map<std::string, Group> groups;
+    ArtistSpelling spelling;
     for (std::size_t i = 0; i < env->library.size(); i++) {
         const Track& t = env->library.song(i);
-        const std::string& name = artists ? t.artist : t.album;
-        if (name.empty()) continue;
-        Group& g = groups[toLower(name)];
-        if (g.name.empty()) g.name = name;
-        g.songs.push_back(i);
+        auto put = [&](const std::string& name, bool main) {
+            if (name.empty()) return;
+            Group& g = groups[toLower(name)];
+            if (g.name.empty()) g.name = name;
+            // (rather the cover of their own song than of one they're featured on)
+            if (g.songs.empty() || (main && !g.own)) g.cover = i;
+            g.own = g.own || main;
+            g.songs.push_back(i);
+        };
+        if (!artists) { put(t.album, true); continue; }
+        for (std::size_t k = 0; k < t.artists.size(); k++) {
+            spelling.add(t.artists[k], k == 0);
+            put(t.artists[k], k == 0);
+        }
     }
+    if (artists) for (auto& [key, g] : groups) g.name = spelling.best(g.name);
     note(plural(groups.size(), artists ? "artist" : "album", artists ? "artists" : "albums"));
     if (groups.empty()) note("Your songs have no album names. You can add them with Edit in a song's menu.", muted);
     for (const auto& [key, g] : groups) {
         if (onScreen(y, 58)) {
             Rect r{ x - 8, y, w + 16, 58 };
             if (held(r)) fill(dl, r, col(surface), 12);
-            songCover(env->library.song(g.songs.front()).file, Rect{ x, y + 6, 46, 46 }, artists ? 23.0f : 6.0f);
+            songCover(env->library.song(g.cover).file, Rect{ x, y + 6, 46, 46 }, artists ? 23.0f : 6.0f);
             write(dl, f.semi, 16, x + 58, y + 10, col(paint::text), fit(f.semi, 16, g.name, w - 62));
             std::string about = plural(g.songs.size(), "song", "songs");
             if (!artists) about = env->library.song(g.songs.front()).artist + "  \xC2\xB7  " + about;
@@ -940,9 +952,20 @@ void Panels::pageGroup(bool artists, const std::string& name) {
     std::string wanted = toLower(name);
     std::vector<std::size_t> list;
     std::map<std::string, std::pair<std::string, std::size_t>> albums; // albums of this artist
+    std::size_t cover = 0;
+    bool own = false;  // found a song of their own, not just a feature
     for (std::size_t i = 0; i < env->library.size(); i++) {
         const Track& t = env->library.song(i);
-        if (toLower(artists ? t.artist : t.album) != wanted) continue;
+        if (artists) {
+            auto on = std::find_if(t.artists.begin(), t.artists.end(), [&](const std::string& a) { return toLower(a) == wanted; });
+            if (on == t.artists.end()) continue;
+            if (list.empty() || (!own && on == t.artists.begin())) cover = i;
+            own = own || on == t.artists.begin();
+        }
+        else {
+            if (toLower(t.album) != wanted) continue;
+            if (list.empty()) cover = i;
+        }
         list.push_back(i);
         if (artists && !t.album.empty()) albums.emplace(toLower(t.album), std::make_pair(t.album, i));
     }
@@ -954,7 +977,7 @@ void Panels::pageGroup(bool artists, const std::string& name) {
     for (std::size_t i : list) mine[nameOf(env->library.song(i))] = true;
     for (const StatsSummary::Entry& e : env->session.numbers().allSongs) if (mine.count(e.file) != 0) { seconds += e.seconds; plays += e.plays; }
     Rect art{ x, y, 92, 92 };
-    songCover(env->library.song(list.front()).file, art, artists ? 46.0f : 10.0f);
+    songCover(env->library.song(cover).file, art, artists ? 46.0f : 10.0f);
     write(dl, f.bold, 20, x + 108, y + 14, col(paint::text), fit(f.bold, 20, name, w - 108));
     write(dl, f.regular, 14, x + 108, y + 42, col(subtle), plural(list.size(), "song", "songs") + "  \xC2\xB7  " + plural(plays, "play", "plays"));
     write(dl, f.regular, 14, x + 108, y + 62, col(subtle), duration(seconds) + " listened");
@@ -997,7 +1020,9 @@ void Panels::pageSong(const std::string& file) {
             return;
         }
     }
-    if (row(icon::person, "Go to artist", track.artist)) { push(Page::Artist, track.artist); return; }
+    for (const std::string& artist : track.artists) {
+        if (row(icon::person, "Go to artist", artist)) { push(Page::Artist, artist); return; }
+    }
     if (!track.album.empty() && row(icon::disc, "Go to album", track.album)) { push(Page::Album, track.album); return; }
     if (current && row(icon::sliders, "Sound", "Equalizer and effects")) { push(Page::Sound); return; }
     if (row(icon::share, "Share lyrics", "Make a picture of a few lines")) { push(Page::ShareLyrics, file); return; }
