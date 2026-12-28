@@ -3,6 +3,7 @@
 #include <map>
 #include <set>
 #include <deque>
+#include <utility>
 #include <vector>
 #include <mutex>
 #include <condition_variable>
@@ -21,6 +22,8 @@ public:
 
     void request(const std::filesystem::path& file);
     SDL_Texture* get(const std::filesystem::path& file) const;
+    // The two colours that stand out most in a cover, or 0, 0 when it isn't loaded or has none.
+    std::pair<unsigned int, unsigned int> colours(const std::filesystem::path& file) const;
     void update(SDL_Renderer* renderer);
     void clear();
     // Reads this cover again the next time it's needed (after it was changed).
@@ -35,6 +38,7 @@ private:
     struct Pixels {
         std::filesystem::path file;
         std::vector<unsigned char> rgba;
+        std::pair<unsigned int, unsigned int> colours{0, 0};
     };
 
     void worker();
@@ -43,6 +47,7 @@ private:
     const int coverSize;
 
     std::map<std::filesystem::path, SDL_Texture*> textures;
+    std::map<std::filesystem::path, std::pair<unsigned int, unsigned int>> strong; // (tiny, so these are kept)
     std::vector<SDL_Texture*> old;   // to be freed before the next frame
     std::set<std::filesystem::path> requested;
 

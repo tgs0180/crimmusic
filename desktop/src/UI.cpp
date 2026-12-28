@@ -5,6 +5,7 @@
 #include "Soundcloud.hpp"
 #include "Stats.hpp"
 #include "Icons.hpp"
+#include "Theme.hpp"
 #include "imgui.h"
 #include "imgui_impl_sdl3.h"
 #include "imgui_impl_sdlrenderer3.h"
@@ -65,25 +66,15 @@ static ImVec4 hexColor(unsigned int rgb, float alpha = 1.0f) {
     return ImVec4(r, g, b, alpha);
 }
 
-namespace palette {
-    constexpr unsigned int base    = 0x0d0809;
-    constexpr unsigned int pink    = 0xff6b9a;
-    constexpr unsigned int surface = 0x1b1114;
-    constexpr unsigned int overlay = 0x2a191d;
-    constexpr unsigned int muted   = 0x75595f;
-    constexpr unsigned int subtle  = 0xa8898f;
-    constexpr unsigned int text    = 0xefe1e3;
-    constexpr unsigned int crimson = 0xe01040;
-    constexpr unsigned int bright  = 0xfc0556;
-    constexpr unsigned int blood   = 0x8c0a26;
-}
+namespace palette = paint; // (the colours of the look you chose, see Theme.hpp)
 
+// (every frame, because the look can change any time)
 static void applyTheme() {
     using namespace palette;
     ImGuiStyle& style = ImGui::GetStyle();
 
     style.Colors[ImGuiCol_WindowBg]             = hexColor(base);
-    style.Colors[ImGuiCol_ChildBg]              = hexColor(base);
+    style.Colors[ImGuiCol_ChildBg]              = hexColor(base, theme::hasBackdrop() ? 0.0f : 1.0f);
     style.Colors[ImGuiCol_PopupBg]              = hexColor(surface);
     style.Colors[ImGuiCol_Border]               = hexColor(blood, 0.8f);
 
@@ -132,11 +123,11 @@ static void applyTheme() {
 
     style.Colors[ImGuiCol_NavCursor]            = hexColor(crimson);
 
-    style.FrameRounding  = 6.0f;
-    style.GrabRounding   = 6.0f;
-    style.ChildRounding  = 6.0f;
-    style.PopupRounding  = 8.0f;
-    style.WindowRounding = 8.0f;
+    style.FrameRounding  = 6.0f * paint::corners;
+    style.GrabRounding   = 6.0f * paint::corners;
+    style.ChildRounding  = 6.0f * paint::corners;
+    style.PopupRounding  = 8.0f * paint::corners;
+    style.WindowRounding = 8.0f * paint::corners;
 }
 
 // where shit gets drawn
@@ -254,7 +245,18 @@ void UI::draw(Player &player, Library &library, SoundCloud &soundcloud, Stats &s
     ImGui_ImplSDL3_NewFrame();
     ImGui::NewFrame();
 
+    // The look: colours, glow and background (see Theme.hpp).
+    const Look& look = session->options.look;
+    std::pair<unsigned int, unsigned int> coverColours{0, 0};
+    if (look.fromCover && !library.empty() && !Recommender::isPreview(player.file())) {
+        covers.request(library.currentSong());
+        coverColours = covers.colours(library.currentSong());
+    }
+    theme::update(look, look.beat ? soundView.bass(player) : 0.0f, player.isPlaying(), coverColours.first, coverColours.second);
+    applyTheme();
+
     const ImGuiViewport* viewport = ImGui::GetMainViewport();
+    const paint::Rect wholeWindow{viewport->WorkPos.x, viewport->WorkPos.y, viewport->WorkSize.x, viewport->WorkSize.y};
     ImGui::SetNextWindowPos(viewport->WorkPos);
     ImGui::SetNextWindowSize(viewport->WorkSize);
 
@@ -262,6 +264,7 @@ void UI::draw(Player &player, Library &library, SoundCloud &soundcloud, Stats &s
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
     ImGui::Begin("crimmusic", nullptr, flags);
     ImGui::PopStyleVar();
+    theme::backdrop(ImGui::GetWindowDrawList(), wholeWindow);
 
     // The library screen: a top bar, the grid of covers and the player bar at the bottom.
     ImVec2 origin = ImGui::GetCursorScreenPos();
@@ -295,6 +298,7 @@ void UI::draw(Player &player, Library &library, SoundCloud &soundcloud, Stats &s
         ImGui::SetNextWindowSize(viewport->WorkSize);
         ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings;
         ImGui::Begin("nowplaying", nullptr, flags);
+        theme::backdrop(ImGui::GetWindowDrawList(), {wholeWindow.x, wholeWindow.y + offset, wholeWindow.w, wholeWindow.h});
 
         const ImGuiStyle& style = ImGui::GetStyle();
         float left = ImGui::GetCursorPosX();
@@ -429,7 +433,7 @@ void UI::draw(Player &player, Library &library, SoundCloud &soundcloud, Stats &s
     drawToast(screen);
 
     ImGui::Render();
-    SDL_SetRenderDrawColor(renderer, 0x0d, 0x08, 0x09, 255);
+    SDL_SetRenderDrawColor(renderer, (palette::base >> 16) & 0xFF, (palette::base >> 8) & 0xFF, palette::base & 0xFF, 255);
     SDL_RenderClear(renderer);
     ImGui_ImplSDLRenderer3_RenderDrawData(ImGui::GetDrawData(), renderer);
     panels.finishFrame(renderer, window);
@@ -994,18 +998,20 @@ void UI::drawNpCover(Area a, const Track& track) {
     ImDrawList* dl = ImGui::GetWindowDrawList();
     ImVec2 min(a.x, a.y);
     ImVec2 max(a.x + a.w, a.y + a.h);
+    if (theme::record()) paint::haloCircle(dl, a.x + a.w / 2, a.y + a.h / 2, a.w * 0.36f, palette::crimson);
+    else paint::halo(dl, {a.x, a.y, a.w, a.h}, 12.0f * paint::corners, palette::crimson);
 
-    if (tex != nullptr) {
-        dl->AddImageRounded((ImTextureID)(intptr_t)tex, min, max, ImVec2(0,0), ImVec2(1,1), IM_COL32_WHITE, 12.0f);
-    }
-    else dl->AddRectFilled(min, max, ImGui::GetColorU32(hexColor(palette::surface)), 12.0f);
+    if (tex != nullptr) theme::cover(dl, {a.x, a.y, a.w, a.h}, (ImTextureID)(intptr_t)tex, 12.0f, 1.0f);
+    else dl->AddRectFilled(min, max, ImGui::GetColorU32(hexColor(palette::surface)), 12.0f * paint::corners);
 }
 
 void UI::drawNpTitle(Area a, const Track& track) {
     ImU32 text = ImGui::GetColorU32(ImGuiCol_Text);
     ImU32 subtle = ImGui::GetColorU32(hexColor(palette::subtle));
     float w = a.w - 48; // room for the heart
-    drawText(fontBold, 32, a.x, a.y, text, fitTextIn(fontBold, 32, track.title, w).c_str());
+    std::string title = fitTextIn(fontBold, 32, track.title, w);
+    paint::haloText(ImGui::GetWindowDrawList(), fontBold, 32, a.x, a.y, palette::crimson, 1.0f, title);
+    drawText(fontBold, 32, a.x, a.y, text, title.c_str());
     drawText(fontRegular, 22, a.x, a.y + 32 + 4, subtle, fitTextIn(fontRegular, 22, track.artist, w).c_str());
     std::string name = track.file.filename().string();
     bool liked = session->collection.liked(name);
@@ -1035,7 +1041,8 @@ void UI::drawNpControls(Area a, Player& player, Library& library) {
     float mx = a.x + a.w / 2;
     ImGui::SetCursorScreenPos(ImVec2(mx - big, cy - big));
     if (ImGui::InvisibleButton("##npplay", ImVec2(big * 2, big * 2))) player.togglePause();
-    if (ImGui::IsItemHovered()) dl->AddCircleFilled(ImVec2(mx, cy), big, IM_COL32(224, 16, 64, 40));
+    if (ImGui::IsItemHovered()) dl->AddCircleFilled(ImVec2(mx, cy), big, paint::col(palette::crimson, 40 / 255.0f));
+    paint::haloCircle(dl, mx, cy, big, palette::crimson, 0.8f);
     dl->AddCircle(ImVec2(mx, cy), big, crimson, 0, 2.5f);
     SDL_Texture* playTex = icons.get(player.isPlaying() ? "pause" : "play");
     float inner = big * 0.85f;
@@ -1093,6 +1100,7 @@ void UI::drawNpProgress(Area a, Player& player, bool timesBeside) {
     }
     else {
         dl->AddRectFilled(ImVec2(barX, lineY -1.5f), ImVec2(barX + barW, lineY + 1.5f), IM_COL32(255,255,255,50), 2.0f);
+        if (knobX > barX + 1) paint::halo(dl, {barX, lineY - 1.5f, knobX - barX, 3.0f}, 2.0f, palette::crimson, 0.8f);
         dl->AddRectFilled(ImVec2(barX, lineY - 1.5f), ImVec2(knobX, lineY + 1.5f), ImGui::GetColorU32(hexColor(palette::crimson)), 2.0f);
         dl->AddCircleFilled(ImVec2(knobX, lineY), (hovered || active) ? 8.0f : 6.0f, IM_COL32_WHITE);
     }
@@ -1121,8 +1129,8 @@ void UI::drawNpLyrics(Area a, Player& player, const Track& track) {
     float fadeLeft = a.x + a.w * 0.08f;
     float fadeRight = a.x + a.w * 0.92f;
     float mid = (fadeLeft + fadeRight) / 2;
-    ImU32 clear = IM_COL32(224, 16, 64, 0);
-    ImU32 glow = IM_COL32(224, 16, 64, 170);
+    ImU32 clear = paint::col(palette::crimson, 0 / 255.0f);
+    ImU32 glow = paint::col(palette::crimson, 170 / 255.0f);
     for (float ly : { lineTop, lineBottom }) {
         dl->AddRectFilledMultiColor(ImVec2(fadeLeft, ly), ImVec2(mid, ly + 1.5f), clear, glow, glow, clear);
         dl->AddRectFilledMultiColor(ImVec2(mid, ly), ImVec2(fadeRight, ly + 1.5f), glow, clear, clear, glow);
@@ -1186,6 +1194,7 @@ void UI::drawNpLyrics(Area a, Player& player, const Track& track) {
         std::string text = fitTextIn(font, size, lines[static_cast<std::size_t>(i)].text, maxWidth);
         if (text.empty()) continue;
         float y = centreY + offset * spacing - size / 2;
+        if (closeness > 0.0f && !transcribed) paint::haloText(dl, font, size, centreX - textWidth(font, size, text.c_str()) / 2, y, palette::pink, closeness, text);
         drawText(font, size, centreX - textWidth(font, size, text.c_str()) / 2, y, ImGui::GetColorU32(colour), text.c_str());
     }
     dl->PopClipRect();
@@ -1238,7 +1247,7 @@ void UI::layoutPortrait(Area full, const Track& track, Player& player, Library& 
     float y = full.y;
     drawNpTopBar({full.x, y, full.w, topBar}, player, library);                     y += topBar;
     drawNpHeader({colX, y, colW, header}, track);                           y += header;
-    if (mode == Visualizer::Ring) soundView.ring(ImGui::GetWindowDrawList(), {colX + (colW - cover) / 2, y, cover, cover}, player, 1.0f);
+    if (mode == Visualizer::Ring) soundView.ring(ImGui::GetWindowDrawList(), {colX + (colW - cover) / 2, y, cover, cover}, player, 1.0f, theme::record());
     drawNpCover({colX + (colW - cover) / 2, y, cover, cover}, track);       y += cover;
     drawNpTitle({colX, y, colW, title}, track);                             y += title;
     drawNpProgress({colX, y, colW, progress}, player);                      y += progress;
@@ -1263,7 +1272,7 @@ void UI::layoutDesktop(Area full, const Track& track, Player& player, Library& l
     float cover = std::min(full.w * 0.42f, midH * 0.75f);
     float coverX = full.x + margin;
     float coverY = midY + (midH - cover) / 2;
-    if (mode == Visualizer::Ring) soundView.ring(ImGui::GetWindowDrawList(), {coverX, coverY, cover, cover}, player, 1.0f);
+    if (mode == Visualizer::Ring) soundView.ring(ImGui::GetWindowDrawList(), {coverX, coverY, cover, cover}, player, 1.0f, theme::record());
     drawNpCover({coverX, coverY, cover, cover}, track);
 
     float rightX = coverX + cover + gap;
@@ -1455,7 +1464,7 @@ void UI::drawLibTools(Area a, Library&) {
 void UI::drawLibGrid(Player& player, Library& library) {
     const float margin = 24.0f;
     const float gap = 20.0f;
-    const float minTile = 150.0f;      // covers get a bit bigger than this to fill the row
+    const float minTile = 150.0f * session->options.coverSize;      // covers get a bit bigger than this to fill the row
     const float textHeight = 52.0f;    // room for title + artist under a cover
     ImU32 text = ImGui::GetColorU32(ImGuiCol_Text);
     ImU32 subtle = ImGui::GetColorU32(hexColor(palette::subtle));
@@ -1560,14 +1569,14 @@ void UI::drawLibRow(Area a, std::size_t index, const std::string& lyric, Player&
     bool clicked = ImGui::InvisibleButton("##row", ImVec2(a.w, a.h));
     bool hovered = ImGui::IsItemHovered();
     if (ImGui::IsItemClicked(ImGuiMouseButton_Right)) panels.openSong(track.file);
-    if (hovered) dl->AddRectFilled(ImVec2(a.x, a.y), ImVec2(a.x + a.w, a.y + a.h), ImGui::GetColorU32(hexColor(palette::surface)), 10.0f);
+    if (hovered) dl->AddRectFilled(ImVec2(a.x, a.y), ImVec2(a.x + a.w, a.y + a.h), ImGui::GetColorU32(hexColor(palette::surface)), 10.0f * paint::corners);
 
     covers.request(track.file);
     SDL_Texture* tex = covers.get(track.file);
     ImVec2 min(a.x + 8, a.y + 6), max(a.x + 52, a.y + 50);
-    if (tex != nullptr) dl->AddImageRounded((ImTextureID)(intptr_t)tex, min, max, ImVec2(0, 0), ImVec2(1, 1), IM_COL32_WHITE, 6.0f);
+    if (tex != nullptr) dl->AddImageRounded((ImTextureID)(intptr_t)tex, min, max, ImVec2(0, 0), ImVec2(1, 1), IM_COL32_WHITE, 6.0f * paint::corners);
     else {
-        dl->AddRectFilled(min, max, ImGui::GetColorU32(hexColor(palette::overlay)), 6.0f);
+        dl->AddRectFilled(min, max, ImGui::GetColorU32(hexColor(palette::overlay)), 6.0f * paint::corners);
         icon::note(dl, (min.x + max.x) / 2, (min.y + max.y) / 2, 18, ImGui::GetColorU32(hexColor(palette::muted)));
     }
 
@@ -1597,7 +1606,7 @@ void UI::drawLibTile(Area a, std::size_t index, const std::string& lyric, Player
     const Track& track = library.song(index);
     ImDrawList* dl = ImGui::GetWindowDrawList();
     ImU32 crimson = ImGui::GetColorU32(hexColor(palette::crimson));
-    const float rounding = 10.0f;
+    const float rounding = 10.0f * paint::corners;
 
     ImGui::PushID(static_cast<int>(index));
     ImGui::SetCursorScreenPos(ImVec2(a.x, a.y));
@@ -1625,6 +1634,8 @@ void UI::drawLibTile(Area a, std::size_t index, const std::string& lyric, Player
     ImVec2 max(a.x + a.w, a.y + a.w);
     ImVec2 centre((min.x + max.x) / 2, (min.y + max.y) / 2);
 
+    if (current) paint::halo(dl, {min.x, min.y, a.w, a.w}, rounding, palette::crimson, 0.9f);
+    else if (hovered) paint::halo(dl, {min.x, min.y, a.w, a.w}, rounding, palette::crimson, 0.45f);
     covers.request(track.file);
     SDL_Texture* tex = covers.get(track.file);
     if (tex != nullptr) {
@@ -1646,6 +1657,7 @@ void UI::drawLibTile(Area a, std::size_t index, const std::string& lyric, Player
         dl->AddRectFilled(min, max, IM_COL32(0, 0, 0, 110), rounding);
         dl->AddCircleFilled(dots, 15, dotsHovered ? crimson : IM_COL32(0, 0, 0, 150));
         icon::dots(dl, dots.x, dots.y, 18, IM_COL32_WHITE);
+        paint::haloCircle(dl, centre.x, centre.y, 26, palette::crimson, 0.7f);
         dl->AddCircleFilled(centre, 26, crimson);
         bool pause = current && player.isPlaying();
         SDL_Texture* icon = icons.get(pause ? "pause" : "play");
@@ -1656,7 +1668,7 @@ void UI::drawLibTile(Area a, std::size_t index, const std::string& lyric, Player
     else if (current) {
         // little badge with jumping bars for the song that's playing
         ImVec2 badgeMin(min.x + 8, max.y - 8 - 24);
-        dl->AddRectFilled(badgeMin, ImVec2(badgeMin.x + 34, badgeMin.y + 24), IM_COL32(0, 0, 0, 170), 12.0f);
+        dl->AddRectFilled(badgeMin, ImVec2(badgeMin.x + 34, badgeMin.y + 24), IM_COL32(0, 0, 0, 170), 12.0f * paint::corners);
         float t = static_cast<float>(ImGui::GetTime());
         ImU32 pink = ImGui::GetColorU32(hexColor(palette::pink));
         for (int b = 0; b < 3; b++) {
@@ -1702,6 +1714,7 @@ void UI::drawVolumeBar(Area a, Player& player) {
     float lineY = a.y + a.h / 2;
     float knobX = a.x + volume * a.w;
     dl->AddRectFilled(ImVec2(a.x, lineY - 1.5f), ImVec2(a.x + a.w, lineY + 1.5f), IM_COL32(255, 255, 255, 50), 2.0f);
+    if (knobX > a.x + 1) paint::halo(dl, {a.x, lineY - 1.5f, knobX - a.x, 3.0f}, 2.0f, palette::crimson, 0.6f);
     dl->AddRectFilled(ImVec2(a.x, lineY - 1.5f), ImVec2(knobX, lineY + 1.5f), ImGui::GetColorU32(hexColor(palette::crimson)), 2.0f);
     dl->AddCircleFilled(ImVec2(knobX, lineY), (hovered || active) ? 7.0f : 5.0f, IM_COL32_WHITE);
 }
@@ -1717,10 +1730,17 @@ void UI::drawLibPlayerBar(Area a, Player& player, Library& library) {
     // background, with a crimson line on top that fades out to the sides
     dl->AddRectFilled(ImVec2(a.x, a.y), ImVec2(a.x + a.w, a.y + a.h), ImGui::GetColorU32(hexColor(palette::surface, 0.9f)));
     float mid = a.x + a.w / 2;
-    ImU32 clear = IM_COL32(224, 16, 64, 0);
-    ImU32 glow = IM_COL32(224, 16, 64, 150);
+    ImU32 clear = paint::col(palette::crimson, 0 / 255.0f);
+    ImU32 glow = paint::col(palette::crimson, 150 / 255.0f);
     dl->AddRectFilledMultiColor(ImVec2(a.x, a.y), ImVec2(mid, a.y + 1.5f), clear, glow, glow, clear);
     dl->AddRectFilledMultiColor(ImVec2(mid, a.y), ImVec2(a.x + a.w, a.y + 1.5f), glow, clear, clear, glow);
+
+    if (paint::glow > 0) {
+        float up = 26.0f * (0.7f + 0.6f * paint::pulse);
+        ImU32 some = paint::col(palette::crimson, 0.22f * paint::glow * (0.7f + 0.6f * paint::pulse));
+        dl->AddRectFilledMultiColor(ImVec2(a.x, a.y), ImVec2(mid, a.y + up), clear, some, clear, clear);
+        dl->AddRectFilledMultiColor(ImVec2(mid, a.y), ImVec2(a.x + a.w, a.y + up), some, clear, clear, clear);
+    }
 
     float centreW = std::min(560.0f, a.w * 0.4f);
     float centreX = a.x + (a.w - centreW) / 2;
@@ -1750,8 +1770,8 @@ void UI::drawLibPlayerBar(Area a, Player& player, Library& library) {
             covers.request(track.file);
             tex = covers.get(track.file);
         }
-        if (tex != nullptr) dl->AddImageRounded((ImTextureID)(intptr_t)tex, coverMin, coverMax, ImVec2(0, 0), ImVec2(1, 1), IM_COL32_WHITE, 8.0f);
-        else dl->AddRectFilled(coverMin, coverMax, ImGui::GetColorU32(hexColor(palette::overlay)), 8.0f);
+        if (tex != nullptr) dl->AddImageRounded((ImTextureID)(intptr_t)tex, coverMin, coverMax, ImVec2(0, 0), ImVec2(1, 1), IM_COL32_WHITE, 8.0f * paint::corners);
+        else dl->AddRectFilled(coverMin, coverMax, ImGui::GetColorU32(hexColor(palette::overlay)), 8.0f * paint::corners);
 
         float tx = coverMax.x + 14;
         float tw = std::max(0.0f, a.x + margin + sideW - tx);
@@ -1779,6 +1799,7 @@ void UI::drawLibPlayerBar(Area a, Player& player, Library& library) {
     ImGui::SetCursorScreenPos(ImVec2(mid - playRadius, row - playRadius));
     if (ImGui::InvisibleButton("##libplay", ImVec2(playRadius * 2, playRadius * 2))) player.togglePause();
     bool playHovered = ImGui::IsItemHovered();
+    paint::haloCircle(dl, mid, row, playRadius, palette::crimson, 0.9f);
     dl->AddCircleFilled(ImVec2(mid, row), playRadius, playHovered ? ImGui::GetColorU32(hexColor(palette::bright)) : crimson);
     bool playing = player.isPlaying();
     SDL_Texture* playTex = icons.get(playing ? "pause" : "play");
@@ -1907,7 +1928,7 @@ void UI::drawStats(Stats& stats) {
     for (std::size_t i = 0; i < tiles.size(); i++) {
         float x = start.x + (i % columns) * (tileW + gap);
         float y = start.y + (i / columns) * (tileH + gap);
-        dl->AddRectFilled(ImVec2(x, y), ImVec2(x + tileW, y + tileH), surface, 10.0f);
+        dl->AddRectFilled(ImVec2(x, y), ImVec2(x + tileW, y + tileH), surface, 10.0f * paint::corners);
         drawText(fontBold, 24.0f, x + 12, y + 8, white, fitTextIn(fontBold, 24.0f, tiles[i].value, tileW - 24).c_str());
         drawText(fontRegular, 14.0f, x + 12, y + 40, subtle, tiles[i].label);
     }

@@ -13,17 +13,25 @@ class Player;
 enum class Visualizer;
 
 namespace paint {
-    constexpr unsigned int base    = 0x0d0809;
-    constexpr unsigned int surface = 0x1b1114;
-    constexpr unsigned int overlay = 0x2a191d;
-    constexpr unsigned int muted   = 0x75595f;
-    constexpr unsigned int subtle  = 0xa8898f;
-    constexpr unsigned int text    = 0xefe1e3;
-    constexpr unsigned int pink    = 0xff6b9a;
-    constexpr unsigned int crimson = 0xe01040;
-    constexpr unsigned int bright  = 0xfc0556;
-    constexpr unsigned int blood   = 0x8c0a26;
-    constexpr unsigned int gold    = 0xffc857;
+    // The colours of the look you chose (see Theme.hpp, which changes them).
+    // What's here is the classic look.
+    inline unsigned int base    = 0x0d0809;
+    inline unsigned int surface = 0x1b1114;
+    inline unsigned int overlay = 0x2a191d;
+    inline unsigned int muted   = 0x75595f;
+    inline unsigned int subtle  = 0xa8898f;
+    inline unsigned int text    = 0xefe1e3;
+    inline unsigned int pink    = 0xff6b9a;
+    inline unsigned int crimson = 0xe01040;
+    inline unsigned int bright  = 0xfc0556;
+    inline unsigned int blood   = 0x8c0a26;
+    constexpr unsigned int gold   = 0xffc857;
+
+    // The rest of the look.
+    inline float glow = 0.0f;        // how much things glow, 0 to 1
+    inline float pulse = 0.0f;       // jumps up with every bass note, 0 to 1
+    inline float corners = 1.0f;     // how round: 0 = square, 1 = normal
+    inline float accentTurn = 0.0f;  // how far the accent colour is from the classic crimson (part of a circle)
 
     struct Rect {
         float x = 0, y = 0, w = 0, h = 0;
@@ -73,7 +81,17 @@ namespace paint {
     // Splits text into lines that fit.
     std::vector<std::string> wrap(ImFont* font, float size, const std::string& text, float maxWidth);
 
-    inline void fill(ImDrawList* dl, const Rect& r, ImU32 colour, float rounding = 0.0f) { dl->AddRectFilled(r.min(), r.max(), colour, rounding); }
+    inline void fill(ImDrawList* dl, const Rect& r, ImU32 colour, float rounding = 0.0f) { dl->AddRectFilled(r.min(), r.max(), colour, rounding * corners); }
+
+    // A light that gets weaker towards its edge.
+    void light(ImDrawList* dl, float cx, float cy, float radius, unsigned int colour, float alpha);
+    // The glow around a box, a button or a word. Draw it before the thing itself.
+    // These draw nothing when the look has no glow.
+    void halo(ImDrawList* dl, const Rect& r, float rounding, unsigned int colour, float strength = 1.0f);
+    void haloCircle(ImDrawList* dl, float cx, float cy, float radius, unsigned int colour, float strength = 1.0f);
+    void haloText(ImDrawList* dl, ImFont* font, float size, float x, float y, unsigned int colour, float alpha, const std::string& text);
+    // A colour that was picked to go with crimson, turned to go with the accent colour.
+    unsigned int tinted(unsigned int rgb);
 
     std::string duration(double seconds);       // "1 h 6 m"
     std::string clock(double seconds);          // "3:07"
@@ -88,7 +106,9 @@ class SoundView {
     public:
         void draw(ImDrawList* dl, const paint::Rect& r, Player& player, Visualizer mode, float alpha);
         // Bars around a square (the cover), for Visualizer::Ring.
-        void ring(ImDrawList* dl, const paint::Rect& cover, Player& player, float alpha);
+        void ring(ImDrawList* dl, const paint::Rect& cover, Player& player, float alpha, bool round = false);
+        // How loud the bass is right now, 0 to 1.
+        float bass(Player& player);
 
     private:
         static constexpr int bars = 48;

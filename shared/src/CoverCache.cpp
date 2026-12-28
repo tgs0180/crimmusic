@@ -7,6 +7,47 @@
 #include <stb_image.h>
 #include <stb_image_resize2.h>
 #include <SDL3/SDL.h>
+#include <algorithm>
+#include <array>
+
+// Sorts the pixels by hue into 12 groups. Colourful pixels count more than grey
+// ones. The biggest group is the first colour, the best one that's clearly
+// different is the second.
+static std::pair<unsigned int, unsigned int> strongColours(const std::vector<unsigned char>& rgba) {
+    struct Group { double weight = 0, r = 0, g = 0, b = 0; };
+    std::array<Group, 12> groups;
+    double r = 0, g = 0, b = 0;
+    std::size_t count = 0;
+    for (std::size_t i = 0; i + 3 < rgba.size(); i += 4 * 7) {
+        int pr = rgba[i], pg = rgba[i + 1], pb = rgba[i + 2];
+        int most = std::max({pr, pg, pb}), least = std::min({pr, pg, pb}), d = most - least;
+        r += pr; g += pg; b += pb;
+        count++;
+        if (d < 24 || most < 40) continue;
+        float hue = most == pr ? static_cast<float>(pg - pb) / d : most == pg ? static_cast<float>(pb - pr) / d + 2 : static_cast<float>(pr - pg) / d + 4;
+        if (hue < 0) hue += 6;
+        Group& group = groups[static_cast<std::size_t>(hue * 2) % 12];
+        double weight = static_cast<double>(d) * d / most;
+        group.weight += weight;
+        group.r += pr * weight; group.g += pg * weight; group.b += pb * weight;
+    }
+    if (count == 0) return {0, 0};
+    auto pack = [](double x, double y, double z) { return static_cast<unsigned int>(x) << 16 | static_cast<unsigned int>(y) << 8 | static_cast<unsigned int>(z); };
+    int first = 0;
+    for (int i = 1; i < 12; i++) if (groups[i].weight > groups[first].weight) first = i;
+    if (groups[first].weight < count * 0.5) { // black and white
+        unsigned int grey = std::max(1u, pack((r + g + b) / 3 / count, (r + g + b) / 3 / count, (r + g + b) / 3 / count));
+        return {grey, grey};
+    }
+    int second = first;
+    double best = groups[first].weight * 0.12;
+    for (int i = 0; i < 12; i++) {
+        int apart = std::abs(i - first);
+        if (std::min(apart, 12 - apart) >= 2 && groups[i].weight > best) { best = groups[i].weight; second = i; }
+    }
+    auto colour = [&](const Group& x) { return pack(x.r / x.weight, x.g / x.weight, x.b / x.weight); };
+    return {colour(groups[first]), colour(groups[second])};
+}
 
 
 bool CoverCache::loadCover(const std::filesystem::path &file, int size, std::vector<unsigned char> &out) {
@@ -63,9 +104,10 @@ void CoverCache::worker() {
         std::vector<unsigned char> rgba;
         bool ok = loadCover(file, coverSize, rgba);
         if (!ok) rgba.clear();
+        auto colours = strongColours(rgba);
     {
         std::lock_guard<std::mutex> lock(mutex);
-        done.push_back(Pixels{file, std::move(rgba)});
+        done.push_back(Pixels{file, std::move(rgba), colours});
     }
     }
 }
@@ -104,6 +146,7 @@ void CoverCache::update(SDL_Renderer *renderer) {
         finished.swap(done);
     }
     for (Pixels& p : finished) {
+        strong[p.file] = p.colours;
         if (p.rgba.empty()) {textures[p.file] = nullptr; continue;}
         SDL_Texture* texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STATIC, coverSize, coverSize);
         if (texture == nullptr) {textures[p.file] = nullptr; continue;}
@@ -135,6 +178,11 @@ SDL_Texture* CoverCache::get(const std::filesystem::path &file) const {
     auto it = textures.find(file);
     if (it == textures.end()) return nullptr;
     return it->second;
+}
+
+std::pair<unsigned int, unsigned int> CoverCache::colours(const std::filesystem::path &file) const {
+    auto it = strong.find(file);
+    return it == strong.end() ? std::pair<unsigned int, unsigned int>{0, 0} : it->second;
 }
 
 CoverCache::~CoverCache() {

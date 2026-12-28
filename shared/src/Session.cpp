@@ -30,8 +30,36 @@ static bool writeJson(const std::filesystem::path& file, const json& data) {
     return !error;
 }
 
+static json lookToJson(const Look& l) {
+    return { {"name", l.name}, {"accent", l.accent}, {"second", l.second}, {"tone", l.tone}, {"shade", static_cast<int>(l.shade)},
+             {"backdrop", static_cast<int>(l.backdrop)}, {"glow", l.glow}, {"beat", l.beat}, {"moving", l.moving}, {"corners", l.corners},
+             {"rainbow", l.rainbow}, {"fromCover", l.fromCover}, {"record", l.record} };
+}
+
+static Look lookFromJson(const json& j) {
+    Look l;
+    if (!j.is_object()) return l;
+    l.name = j.value("name", l.name);
+    l.accent = j.value("accent", l.accent) & 0xFFFFFF;
+    l.second = j.value("second", l.second) & 0xFFFFFF;
+    l.tone = j.value("tone", l.tone) & 0xFFFFFF;
+    l.shade = static_cast<Shade>(std::clamp(j.value("shade", 0), 0, 2));
+    l.backdrop = static_cast<Backdrop>(std::clamp(j.value("backdrop", 0), 0, 8));
+    l.glow = std::clamp(j.value("glow", l.glow), 0.0f, 1.0f);
+    l.beat = j.value("beat", l.beat);
+    l.moving = j.value("moving", l.moving);
+    l.corners = std::clamp(j.value("corners", l.corners), 0.0f, 2.0f);
+    l.rainbow = j.value("rainbow", l.rainbow);
+    l.fromCover = j.value("fromCover", l.fromCover);
+    l.record = j.value("record", l.record);
+    return l;
+}
+
 static json optionsToJson(const AppOptions& o) {
-    return { {"transition", static_cast<int>(o.transition)}, {"blendSeconds", o.blendSeconds}, {"skipSilence", o.skipSilence},
+    json mine = json::array();
+    for (const Look& l : o.myLooks) mine.push_back(lookToJson(l));
+    return { {"look", lookToJson(o.look)}, {"myLooks", mine}, {"coverSize", o.coverSize},
+             {"transition", static_cast<int>(o.transition)}, {"blendSeconds", o.blendSeconds}, {"skipSilence", o.skipSilence},
              {"softPause", o.softPause}, {"visualizer", static_cast<int>(o.visualizer)}, {"waveform", o.waveform}, {"grid", o.grid},
              {"sort", static_cast<int>(o.sort)}, {"sortReversed", o.sortReversed}, {"goalMinutes", o.goalMinutes}, {"sound", soundToJson(o.sound)} };
 }
@@ -48,6 +76,16 @@ static void readOptions(const json& j, AppOptions& o) {
     o.sort = static_cast<SortMode>(std::clamp(j.value("sort", static_cast<int>(o.sort)), 0, 5));
     o.sortReversed = j.value("sortReversed", o.sortReversed);
     o.goalMinutes = std::clamp(j.value("goalMinutes", o.goalMinutes), 0, 600);
+    o.coverSize = std::clamp(j.value("coverSize", o.coverSize), 0.6f, 1.8f);
+    if (j.contains("look")) o.look = lookFromJson(j["look"]);
+    if (j.contains("myLooks") && j["myLooks"].is_array()) {
+        // (a backup adds its looks to the ones you have)
+        for (const json& one : j["myLooks"]) {
+            Look l = lookFromJson(one);
+            auto same = std::find_if(o.myLooks.begin(), o.myLooks.end(), [&](const Look& m) { return m.name == l.name; });
+            if (same == o.myLooks.end()) o.myLooks.push_back(l);
+        }
+    }
     if (j.contains("sound")) o.sound = soundFromJson(j["sound"]);
 }
 

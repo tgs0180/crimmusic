@@ -19,6 +19,7 @@
 #include "Player.hpp"
 #include "Scrobbler.hpp"
 #include "Stats.hpp"
+#include "Theme.hpp"
 
 enum class Transition { Off, Gapless, Crossfade, Smart };
 enum class SortMode { FileName, Title, Artist, Album, Added, Played };
@@ -32,6 +33,9 @@ struct AppOptions {
     bool skipSilence = false;
     bool softPause = true;           // fade on pause, resume and skip
     Visualizer visualizer = Visualizer::Off;
+    Look look;                       // colours, glow, background... (see Theme.hpp)
+    std::vector<Look> myLooks;       // the ones you kept
+    float coverSize = 1.0f;          // of the covers in the library
     bool waveform = true;            // draw the seek bar as a waveform
     bool grid = true;                // library as covers instead of a list
     SortMode sort = SortMode::FileName;

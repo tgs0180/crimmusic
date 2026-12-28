@@ -162,6 +162,7 @@ void Panels::note(const std::string& text, unsigned int colour) {
 bool Panels::button(const std::string& label, bool strong, bool enabled) {
     Rect r{ x, y, w, 44 };
     bool h = enabled && held(r);
+    if (strong && enabled) halo(dl, r, 12 * corners, crimson, 0.7f);
     fill(dl, r, col(!enabled ? surface : strong ? (h ? bright : crimson) : (h ? overlay : surface)), 12);
     centred(dl, f.semi, 16, r.cx(), r.y + 12, col(!enabled ? muted : strong ? paint::text : crimson), fit(f.semi, 16, label, w - 20));
     y += 54;
@@ -193,6 +194,7 @@ int Panels::chips(const std::vector<std::string>& labels, int chosen) {
         }
         Rect r{ at, y, cw, 34 };
         bool on = static_cast<int>(i) == chosen;
+        if (on) halo(dl, r, 17 * corners, crimson, 0.6f);
         fill(dl, r, col(on ? crimson : held(r) ? overlay : surface), 17);
         centred(dl, f.semi, 14, r.cx(), r.y + 8, col(on ? paint::text : subtle), label);
         if (tap(r)) hit = static_cast<int>(i);
@@ -214,6 +216,7 @@ bool Panels::toggleRow(const std::string& label, const std::string& about, bool&
     ImGuiStorage* store = ImGui::GetStateStorage();
     float* k = store->GetFloatRef(ImGui::GetID(label.c_str()), value ? 1.0f : 0.0f);
     *k += ((value ? 1.0f : 0.0f) - *k) * std::min(1.0f, ImGui::GetIO().DeltaTime * 18);
+    halo(dl, track, 14 * corners, crimson, 0.6f * *k);
     fill(dl, track, col(mix(overlay, crimson, *k)), 14);
     dl->AddCircleFilled(ImVec2(track.x + 14 + 20 * *k, track.cy()), 10.5f, col(paint::text));
     y += r.h + 14;
@@ -240,6 +243,7 @@ bool Panels::slider(const char* id, const std::string& label, float& value, floa
     auto at = [&](float v) { return bar.x + bar.w * (v - low) / (high - low); };
     fill(dl, bar, col(paint::text, 0.16f), 2);
     float from = std::min(at(normal), at(value)), to = std::max(at(normal), at(value));
+    if (to - from > 1) halo(dl, Rect{ from, bar.y, to - from, bar.h }, 2, crimson, 0.6f);
     fill(dl, Rect{ from, bar.y, to - from, bar.h }, col(crimson), 2);
     if (normal > low && normal < high) fill(dl, Rect{ at(normal) - 1, bar.y - 4, 2, 12 }, col(muted), 1);
     dl->AddCircleFilled(ImVec2(at(value), bar.cy()), mine ? 11.0f : 8.5f, col(paint::text));
@@ -295,7 +299,7 @@ bool Panels::field(const char* id, const char* hint, char* text, std::size_t siz
 void Panels::songCover(const std::filesystem::path& file, const Rect& r, float rounding) {
     env->covers.request(file);
     SDL_Texture* texture = env->covers.get(file);
-    if (texture != nullptr) dl->AddImageRounded((ImTextureID)(intptr_t)texture, r.min(), r.max(), ImVec2(0, 0), ImVec2(1, 1), IM_COL32_WHITE, rounding);
+    if (texture != nullptr) dl->AddImageRounded((ImTextureID)(intptr_t)texture, r.min(), r.max(), ImVec2(0, 0), ImVec2(1, 1), IM_COL32_WHITE, rounding * corners);
     else {
         fill(dl, r, col(overlay), rounding);
         icon::note(dl, r.cx(), r.cy(), r.w * 0.42f, col(muted));
@@ -434,6 +438,7 @@ std::string Panels::title(const View& view) const {
         case Page::Awards: return "Awards";
         case Page::Wrapped: return "Wrapped";
         case Page::Looks: return "Looks";
+        case Page::Adjust: return "Adjust look";
         case Page::Scrobble: return "ListenBrainz";
         case Page::Backup: return "Backup";
         case Page::Sort: return "Order";
@@ -475,6 +480,7 @@ void Panels::draw(Env& e, const Rect& screen, float insetTop, float insetBottom)
         // Stay on top of the now playing screen when that gets clicked (but under menus).
         if (!ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel)) ImGui::BringWindowToDisplayFront(ImGui::GetCurrentWindow());
         dl = ImGui::GetWindowDrawList();
+        theme::backdrop(dl, panel, whole ? 0.7f : 0.45f); // (softer, there's a lot to read here)
         readTouch();
         if (!opened) touch.mine = false;
         if (!whole) {
@@ -492,7 +498,9 @@ void Panels::draw(Env& e, const Rect& screen, float insetTop, float insetBottom)
         bool canGoBack = stack.size() > 1;
         if (canGoBack) icon::chevronLeft(dl, panel.x + 26, cy, 24, col(held(backButton) ? pink : crimson));
         float tx = panel.x + (canGoBack ? 50 : side);
-        write(dl, f.bold, 24, tx, cy - 14, col(paint::text), fit(f.bold, 24, title(view), closeButton.x - tx - 6));
+        std::string heading = fit(f.bold, 24, title(view), closeButton.x - tx - 6);
+        haloText(dl, f.bold, 24, tx, cy - 14, crimson, 1, heading);
+        write(dl, f.bold, 24, tx, cy - 14, col(paint::text), heading);
         icon::cross(dl, closeButton.cx(), cy, 24, col(held(closeButton) ? paint::text : subtle));
         bool goBack = canGoBack && tap(backButton);
         bool goAway = tap(closeButton) || (ImGui::IsKeyPressed(ImGuiKey_Escape, false) && !ImGui::GetIO().WantTextInput);
@@ -556,6 +564,7 @@ void Panels::drawPage(const View& view) {
         case Page::Awards: pageAwards(); break;
         case Page::Wrapped: pageWrapped(); break;
         case Page::Looks: pageLooks(); break;
+        case Page::Adjust: pageAdjust(); break;
         case Page::Scrobble: pageScrobble(); break;
         case Page::Backup: pageBackup(); break;
         case Page::Sort: pageSort(); break;
@@ -582,7 +591,7 @@ void Panels::pageMenu() {
     if (row(icon::sliders, "Sound", "Equalizer, bass, reverb, speed", sound)) push(Page::Sound);
     if (row(icon::blend, "Transitions", "How songs follow each other", transitions[static_cast<int>(s.options.transition)])) push(Page::Transitions);
     if (row(icon::moon, "Sleep timer", "", sleep)) push(Page::Sleep);
-    if (row(icon::eye, "Looks", "Visualizer, waveform, covers or list")) push(Page::Looks);
+    if (row(icon::eye, "Looks", "Colours, glow, backgrounds, visualizer", fit(f.regular, 14, s.options.look.name, 120))) push(Page::Looks);
     heading("You");
     if (row(icon::trophy, "Awards", "Streak, daily goal and calendar", std::to_string(earned) + "/" + std::to_string(allAwards().size()))) push(Page::Awards);
     if (row(icon::sparkle, "Wrapped", "Your year in music")) push(Page::Wrapped);
@@ -1135,7 +1144,7 @@ void Panels::pageShareLyrics(const std::string& file) {
     Rect card{ x + (w - size) / 2, y, size, size };
     cards::lyric(dl, f, card, chosen, track.title, track.artist, cover, lyricStyle);
     y += size + 14;
-    int hit = chips({ "Crimson", "Dark", "Light", "Cover" }, lyricStyle);
+    int hit = chips({ accentTurn == 0 ? "Crimson" : "Colour", "Dark", "Light", "Cover" }, lyricStyle);
     if (hit >= 0) lyricStyle = hit;
     if (button("Share picture", true, !chosen.empty())) {
         Fonts fonts = f;
@@ -1359,18 +1368,135 @@ void Panels::pageWrapped() {
 }
 
 // ------------------------------------------------------------------ looks
+void Panels::lookTiles(const std::vector<Look>& looks) {
+    Look& chosen = env->session.options.look;
+    const int columns = w > 520 ? 3 : 2;
+    const float space = 12, tile = (w - space * (columns - 1)) / columns, h = 84, step = h + 34;
+    for (std::size_t i = 0; i < looks.size(); i++) {
+        const Look& look = looks[i];
+        Rect r{ x + static_cast<int>(i % columns) * (tile + space), y + static_cast<int>(i / columns) * step, tile, h };
+        if (!onScreen(r.y - 8, step + 8)) continue;
+        bool on = look == chosen;
+        theme::preview(dl, r, look);
+        Rect whole{ r.x, r.y, r.w, step - 6 };
+        if (on || held(whole)) dl->AddRect(ImVec2(r.x - 3, r.y - 3), ImVec2(r.x + r.w + 3, r.y + r.h + 3), col(on ? crimson : muted), 12 * look.corners + 3, 2.5f);
+        centred(dl, f.semi, 13, r.cx(), r.y + h + 6, col(on ? pink : subtle), fit(f.semi, 13, look.name, tile - 8));
+        if (tap(whole)) {
+            chosen = look;
+            env->session.optionsChanged();
+        }
+    }
+    y += (looks.size() + columns - 1) / columns * step + 4;
+}
+
 void Panels::pageLooks() {
     AppOptions& o = env->session.options;
+    if (row(icon::sliders, "Adjust this look", "Colours, glow, background, visualizer, covers", ">")) push(Page::Adjust);
+    if (row(icon::sparkle, "Surprise me", "Makes up a new look every time")) {
+        o.look = theme::surprise();
+        env->session.optionsChanged();
+    }
+    if (!o.myLooks.empty()) {
+        heading("Mine");
+        lookTiles(o.myLooks);
+    }
+    for (const LookGroup& group : theme::presets()) {
+        heading(group.name);
+        lookTiles(group.looks);
+    }
+}
+
+bool Panels::colourPicker(const char* id, const std::string& label, unsigned int& colour, const std::vector<unsigned int>& choices) {
+    unsigned int before = colour;
+    const float cell = w / choices.size(), r = std::min(14.0f, cell * 0.40f);
+    float hue = theme::hueOf(colour), old = hue;
+    slider(id, label, hue, 0, 359, 0, [](float v) { return std::to_string(static_cast<int>(v + 0.5f)); });
+    if (hue != old) colour = theme::withHue(colour, hue);
+    y -= 6;
+    for (std::size_t i = 0; i < choices.size(); i++) {
+        Rect hit{ x + i * cell, y, cell, 36 };
+        if (colour == choices[i]) dl->AddCircle(ImVec2(hit.cx(), hit.cy()), r + 3.5f, col(paint::text), 0, 2.0f);
+        dl->AddCircleFilled(ImVec2(hit.cx(), hit.cy()), held(hit) ? r * 1.12f : r, col(choices[i]));
+        if (tap(hit)) colour = choices[i];
+    }
+    y += 50;
+    return colour != before;
+}
+
+void Panels::pageAdjust() {
+    AppOptions& o = env->session.options;
+    Look& l = o.look;
+    const Look before = l;
     bool changed = false;
+    auto percent = [](float v) { return std::to_string(static_cast<int>(v * 100 + 0.5f)) + "%"; };
+
+    heading("Colours");
+    if (l.fromCover) note("The colours come from the album cover now. These are for songs without one.");
+    colourPicker("accent", "Main colour", l.accent, { 0xe01040, 0xe05a14, 0xc47f10, 0x2f9a57, 0x0f9d80, 0x2592b8, 0x3b6ef0, 0x8a63e0, 0xd11fd6, 0xf0249a, 0x7d828c });
+    colourPicker("second", "Second colour", l.second, { 0xff6b9a, 0xffa585, 0xffd873, 0x9fe0a8, 0x5ff0d8, 0x5ce1ff, 0x8fb4ff, 0xcdb4ff, 0xe08bff, 0xff9be0, 0xffffff });
+    colourPicker("tone", "Background colour", l.tone, { 0xe01040, 0xe05a14, 0xc47f10, 0x2f9a57, 0x0f9d80, 0x2592b8, 0x3b6ef0, 0x8a63e0, 0xd11fd6, 0xf0249a, 0x808080 });
+    int hit = chips({ "Dark", "Pure black", "Tinted" }, static_cast<int>(l.shade));
+    if (hit >= 0) l.shade = static_cast<Shade>(hit);
+    toggleRow("Colours of the cover", "Every song gives the app its own colours.", l.fromCover);
+    toggleRow("Rainbow", "The colours slowly go round.", l.rainbow);
+
+    heading("Glow");
+    slider("glow", "How much", l.glow, 0, 1, 0, percent);
+    toggleRow("Move with the bass", "The glow and the background light up on every beat.", l.beat);
+
+    heading("Background");
+    hit = chips({ "Plain", "Soft light", "Aurora", "Lights", "Stars", "Embers", "Sunset", "Rain", "Old screen" }, static_cast<int>(l.backdrop));
+    if (hit >= 0) l.backdrop = static_cast<Backdrop>(hit);
+    if (l.backdrop != Backdrop::Plain) toggleRow("Moving", "Off: the background stands still.", l.moving);
+
+    heading("Shapes");
+    slider("corners", "Round corners", l.corners, 0, 2, 1, percent);
+    toggleRow("Record", "The big cover is a turning record.", l.record);
+
+    if (!l.sameStyle(before)) {
+        // It isn't the ready-made one anymore (your own looks keep their name until you save).
+        if (l.name == before.name) l.name = "Changed";
+        changed = true;
+    }
+
     heading("Visualizer");
     note("Moves with the music on the now playing screen.");
-    int hit = chips({ "Off", "Bars", "Wave", "Around the cover" }, static_cast<int>(o.visualizer));
+    hit = chips({ "Off", "Bars", "Wave", "Around the cover" }, static_cast<int>(o.visualizer));
     if (hit >= 0) { o.visualizer = static_cast<Visualizer>(hit); changed = true; }
     heading("Seek bar");
     changed |= toggleRow("Waveform", "Shows the loud and quiet parts of the song. Off: a plain line.", o.waveform);
     heading("Library");
     hit = chips({ "Covers", "List" }, o.grid ? 0 : 1);
     if (hit >= 0) { o.grid = hit == 0; changed = true; }
+    if (o.grid) changed |= slider("coversize", "Size of the covers", o.coverSize, 0.6f, 1.8f, 1, percent);
+
+    heading("Keep this look");
+    auto mine = std::find_if(o.myLooks.begin(), o.myLooks.end(), [&](const Look& m) { return m == l; });
+    if (mine != o.myLooks.end()) {
+        note("Saved as \"" + l.name + "\".");
+        if (button(sureDelete ? "Tap again to delete it" : "Delete it")) {
+            if (sureDelete) {
+                o.myLooks.erase(mine);
+                changed = true;
+            }
+            sureDelete = !sureDelete;
+        }
+    }
+    else {
+        note("Give it a name and it gets its own place at the top of Looks. The same name as before replaces the old one.");
+        bool save = field("##lookname", "Name", lookName, sizeof(lookName));
+        save |= button("Save", true, lookName[0] != '\0');
+        if (save && lookName[0] != '\0') {
+            l.name = lookName;
+            auto old = std::find_if(o.myLooks.begin(), o.myLooks.end(), [&](const Look& m) { return m.name == l.name; });
+            if (old != o.myLooks.end()) *old = l;
+            else o.myLooks.push_back(l);
+            lookName[0] = '\0';
+            sureDelete = false;
+            changed = true;
+            toast("Saved " + l.name);
+        }
+    }
     if (changed) env->session.optionsChanged();
 }
 

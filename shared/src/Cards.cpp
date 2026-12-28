@@ -18,36 +18,18 @@ static void cover(ImDrawList* dl, SDL_Texture* texture, const Rect& r, float rou
     icon::note(dl, r.cx(), r.cy(), r.w * 0.45f, col(muted, alpha));
 }
 
-// A light that gets weaker towards the edge.
-static void glow(ImDrawList* dl, float cx, float cy, float r, unsigned int colour, float alpha) {
-    const int parts = 48;
-    const ImVec2 uv = ImGui::GetDrawListSharedData()->TexUvWhitePixel;
-    dl->PrimReserve(parts * 3, parts + 1);
-    unsigned int centre = dl->_VtxCurrentIdx;
-    dl->PrimWriteVtx(ImVec2(cx, cy), uv, col(colour, alpha));
-    for (int i = 0; i < parts; i++) {
-        float a = i * 6.2831853f / parts;
-        dl->PrimWriteVtx(ImVec2(cx + std::cos(a) * r, cy + std::sin(a) * r), uv, col(colour, 0.0f));
-    }
-    for (int i = 0; i < parts; i++) {
-        dl->PrimWriteIdx(static_cast<ImDrawIdx>(centre));
-        dl->PrimWriteIdx(static_cast<ImDrawIdx>(centre + 1 + i));
-        dl->PrimWriteIdx(static_cast<ImDrawIdx>(centre + 1 + (i + 1) % parts));
-    }
-}
-
 void wrapped(ImDrawList* dl, const Fonts& f, const Rect& r, const YearSummary& y, int card, float time, const std::vector<SDL_Texture*>& covers) {
     const float s = r.w / 360.0f; // everything below is for a card of 360 x 640
     dl->PushClipRect(r.min(), r.max(), true);
-    const unsigned int tops[wrappedCount] = { blood, 0x5a0a3c, 0x7a1208, 0x3a0a4a, 0x6b0f2a, 0x8c0a26 };
-    const unsigned int bottoms[wrappedCount] = { 0x1a0509, 0x14040f, 0x180604, 0x0f0414, 0x12040a, 0x1a0509 };
+    const unsigned int tops[wrappedCount] = { blood, tinted(0x5a0a3c), tinted(0x7a1208), tinted(0x3a0a4a), tinted(0x6b0f2a), blood };
+    const unsigned int bottoms[wrappedCount] = { tinted(0x1a0509), tinted(0x14040f), tinted(0x180604), tinted(0x0f0414), tinted(0x12040a), tinted(0x1a0509) };
     ImU32 top = col(tops[card]), bottom = col(bottoms[card]);
     dl->AddRectFilledMultiColor(r.min(), r.max(), top, top, bottom, bottom);
     // big soft circles drift in the background
     for (int i = 0; i < 3; i++) {
         float a = std::min(time, 60.0f) * 0.25f + i * 2.1f + card;
         float x = r.cx() + std::cos(a) * 130 * s, yy = r.cy() + std::sin(a * 0.8f) * 220 * s;
-        glow(dl, x, yy, (110 + i * 30) * s, i == 1 ? pink : crimson, 0.16f);
+        light(dl, x, yy, (110 + i * 30) * s, i == 1 ? pink : crimson, 0.16f);
     }
 
     auto in = [&](int step) { return easeOut((time - 0.15f - step * 0.16f) / 0.5f); };
@@ -157,17 +139,17 @@ void lyric(ImDrawList* dl, const Fonts& f, const Rect& r, const std::vector<std:
     if (style == 0) { // crimson
         ImU32 a = col(bright), b = col(crimson), c = col(blood);
         dl->AddRectFilledMultiColor(r.min(), r.max(), a, b, c, b);
-        small = 0xffd6e0;
+        small = tinted(0xffd6e0);
     }
     else if (style == 1) { // dark
         fill(dl, r, col(base));
-        glow(dl, r.x + r.w, r.y, 330 * s, crimson, 0.30f);
+        light(dl, r.x + r.w, r.y, 330 * s, crimson, 0.30f);
         words = pink;
     }
     else if (style == 2) { // light
-        fill(dl, r, col(0xf8e9ec));
-        words = 0x3a0612;
-        small = 0x8c4a5a;
+        fill(dl, r, col(tinted(0xf8e9ec)));
+        words = tinted(0x3a0612);
+        small = tinted(0x8c4a5a);
     }
     else { // the cover itself, darkened
         if (texture != nullptr) dl->AddImage((ImTextureID)(intptr_t)texture, r.min(), r.max());

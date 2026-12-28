@@ -15,6 +15,7 @@
 #include "Cards.hpp"
 #include "Paint.hpp"
 #include "Session.hpp"
+#include "Theme.hpp"
 
 class CoverCache;
 class Lyrics;
@@ -23,7 +24,7 @@ struct SDL_Renderer;
 
 enum class Page {
     Menu, Sound, Transitions, Sleep, Queue, Playlists, Playlist, Auto, Artists, Artist, Albums, Album,
-    Song, AddTo, Edit, ShareLyrics, Awards, Wrapped, Looks, Scrobble, Backup, Sort
+    Song, AddTo, Edit, ShareLyrics, Awards, Wrapped, Looks, Adjust, Scrobble, Backup, Sort
 };
 
 class Panels {
@@ -116,6 +117,10 @@ class Panels {
         void heatmap();
         void pageWrapped();
         void pageLooks();
+        void pageAdjust();
+        void lookTiles(const std::vector<Look>& looks);
+        // A row of colours to choose from, and a slider for every colour in between.
+        bool colourPicker(const char* id, const std::string& label, unsigned int& colour, const std::vector<unsigned int>& choices);
         void pageScrobble();
         void pageBackup();
         void pageSort();
@@ -153,6 +158,7 @@ class Panels {
         char titleText[256] = "", artistText[256] = "", albumText[256] = "";
         std::string editing;
         std::filesystem::path newCover;
+        char lookName[48] = "";
         char tokenText[128] = "";
         int lyricFrom = -1, lyricTo = -1, lyricStyle = 0;
         int wrappedYear = 0, wrappedCard = 0;
